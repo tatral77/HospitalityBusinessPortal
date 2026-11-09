@@ -475,7 +475,7 @@ function InvoiceDetail({
           <Field label="Total">
             <input type="number" step="0.01" disabled={!editable} value={edit.total ?? ''} onChange={(e) => setEdit({ ...edit, total: e.target.value })} className={`${inputCls} font-bold`} />
           </Field>
-          <Field label="Food portion">
+          <Field label={`Food portion${inv.miscAmount ? ` · non-food ${fmtMoney(inv.nonFoodAmount)} · misc ${fmtMoney(inv.miscAmount)}` : ` · non-food ${fmtMoney(inv.nonFoodAmount)}`}`}>
             <input type="number" step="0.01" disabled={!editable} value={edit.foodAmount ?? ''} onChange={(e) => setEdit({ ...edit, foodAmount: e.target.value })} className={inputCls} />
           </Field>
           <Field label="Terms (days)" hint={`Due ${fmtDate(inv.dueDate)}`}>
@@ -508,7 +508,14 @@ function InvoiceDetail({
         {inv.glSummary?.rows?.length > 0 && (
           <div className="border border-slate-200 rounded-xl overflow-hidden">
             <div className="px-3 py-2 bg-slate-50 border-b border-slate-200 text-xs font-bold flex flex-wrap gap-x-4 justify-between">
-              <span>McLane GL summary</span>
+              <span>
+                McLane GL summary
+                {inv.glSummary.linesMatched && (
+                  <span className="ml-2 font-normal text-slate-500">
+                    · {inv.glSummary.linesMatched.reconciled} of {inv.glSummary.linesMatched.groups} GL groups match the item lines to the cent
+                  </span>
+                )}
+              </span>
               <span className="font-semibold text-slate-600">
                 Food {fmtMoney(inv.glSummary.food)} · Non-food {fmtMoney(inv.glSummary.nonFood)} · Misc {fmtMoney(inv.glSummary.misc)}
               </span>
@@ -572,6 +579,7 @@ function InvoiceDetail({
                 <tr>
                   <th className="py-1.5 px-3">Item #</th>
                   <th className="py-1.5 px-3">Description</th>
+                  <th className="py-1.5 px-3">Category</th>
                   <th className="py-1.5 px-3 text-right">Shipped</th>
                   <th className="py-1.5 px-3 text-right">Unit price</th>
                   <th className="py-1.5 px-3 text-right">Order guide</th>
@@ -579,7 +587,7 @@ function InvoiceDetail({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {inv.lines.length === 0 && <EmptyRow cols={6} text="No item lines (header-only invoice)." />}
+                {inv.lines.length === 0 && <EmptyRow cols={7} text="No item lines (header-only invoice)." />}
                 {inv.lines.map((l: any) => {
                   const v = variance?.lines.find((x: any) => x.lineId === l.id);
                   return (
@@ -589,7 +597,24 @@ function InvoiceDetail({
                         {l.description || l.item?.description}
                         {!l.itemId && <span className="ml-1 text-[10px] font-bold text-amber-700">NOT IN GUIDE</span>}
                       </td>
-                      <td className="py-1.5 px-3 text-right">{l.qtyShipped}</td>
+                      <td className="py-1.5 px-3 whitespace-nowrap">
+                        {l.category ? (
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                              l.category === 'FOOD' ? 'bg-emerald-100 text-emerald-800' : l.category === 'NON_FOOD' ? 'bg-blue-100 text-blue-800' : 'bg-slate-200 text-slate-700'
+                            }`}
+                          >
+                            {l.category === 'NON_FOOD' ? 'Non-food' : l.category === 'FOOD' ? 'Food' : 'Misc'}
+                          </span>
+                        ) : (
+                          <span className="text-slate-400">—</span>
+                        )}
+                        {l.glCode && <span className="ml-1 text-[10px] text-slate-400 font-mono">{l.glCode}</span>}
+                      </td>
+                      <td className="py-1.5 px-3 text-right whitespace-nowrap">
+                        {l.qtyShipped}
+                        {l.unitOfMeasure && <span className="text-slate-400"> {l.unitOfMeasure}</span>}
+                      </td>
                       <td className="py-1.5 px-3 text-right">{fmtMoney(l.unitPrice)}</td>
                       <td className="py-1.5 px-3 text-right text-slate-500">
                         {l.item ? fmtMoney(l.item.casePrice) : '—'}

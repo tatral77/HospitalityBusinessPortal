@@ -25,8 +25,14 @@ export interface McLaneLine {
   qtyOrdered: number | null;
   qtyShipped: number | null;
   unitOfMeasure: string | null;
+  unitPrice: number | null;
   extendedPrice: number;
   exceptionCode: string | null;
+  /** McLane GL code, assigned by matching lines to the GL summary (null when it could not be matched). */
+  glCode: string | null;
+  costGroup: 'FOOD' | 'NON_FOOD' | 'MISC' | null;
+  /** Index of the text line the item was read from (internal). */
+  textLine?: number;
 }
 
 export interface ParsedMcLaneInvoice {
@@ -46,6 +52,8 @@ export interface ParsedMcLaneInvoice {
   lines: McLaneLine[];
   glSummary: McLaneGlRow[];
   accountTotals: { amount: number; tax: number; total: number };
+  /** How many GL groups of item lines added up exactly to McLane's GL amount. */
+  glMatch: { reconciled: number; groups: number };
 }
 
 /** McLane prints negative amounts with a trailing minus ("25.67-"), never a leading one. */
@@ -147,6 +155,7 @@ export function parseMcLaneText(text: string): ParsedMcLaneInvoice {
 
   const { glSummary, accountTotals } = parseGlSummary(text);
   const lines = parseLines(text, docType);
+  const glMatch = assignGlCodes(text, lines, glSummary);
 
   return {
     docType,
@@ -165,6 +174,7 @@ export function parseMcLaneText(text: string): ParsedMcLaneInvoice {
     lines,
     glSummary,
     accountTotals,
+    glMatch,
   };
 }
 
@@ -205,31 +215,148 @@ function parseGlSummary(text: string) {
   return { glSummary: rows, accountTotals };
 }
 
+/** Item rows look like "1 1 CA 211990 APPLE CRISP ..." or, for misc charges, "1-EA 089036 Prompt Pay ...". */
+const ITEM_ROW_RE = /^\s*-?\d+-?\s*(?:-?\d+-?\s*)?[A-Z]{1,3}\s+(\d{5,7})\s+\S/;
+
 function parseLines(text: string, docType: 'INVOICE' | 'CREDIT_MEMO'): McLaneLine[] {
   const lines: McLaneLine[] = [];
-  const qty = docType === 'CREDIT_MEMO' ? String.raw`-?\d+-?` : String.raw`-?\d+`;
-  const rowRe = new RegExp(String.raw`^\s*(${qty})\s+(${qty})\s*([A-Z]{1,3})\s+(\S+)\s+(.+?)\s{2,}.*?(\S+)\s*$`);
+  const qty = String.raw`-?\d+-?`;
+  // Second quantity is absent on misc-charge rows; taxable (non-food) lines end with a "Y" flag.
+  const rowRe = new RegExp(
+    String.raw`^\s*(${qty})\s*(?:(${qty})\s*)?([A-Z]{1,3})\s+(\d{5,7})\s+(.+?)\s{2,}.*?(\S+)(?:\s+[YN])?\s*$`,
+  );
   const exRe = new RegExp(`\\b(${EXCEPTION_CODES.join('|')})\\b`);
+  const signed = (s: string) => Number(s.replace(/-/g, '')) * (s.endsWith('-') || s.startsWith('-') ? -1 : 1);
   let lineNo = 0;
-  for (const rawLine of text.split('\n')) {
-    const m = rawLine.replace(/\r$/, '').match(rowRe);
+  const textLines = text.split('\n');
+  for (let i = 0; i < textLines.length; i++) {
+    const rawLine = textLines[i].replace(/\r$/, '');
+    const m = rawLine.match(rowRe);
     if (!m) continue;
     const [, qtyOrderedStr, qtyShippedStr, um, itemNumber, description, lastToken] = m;
-    if (!/^[A-Z0-9]+$/.test(itemNumber)) continue;
     if (!isMoneyToken(lastToken)) continue;
     const ex = description.match(exRe);
-    const signed = (s: string) => Number(s.replace('-', '')) * (s.endsWith('-') || s.startsWith('-') ? -1 : 1);
+    // The unit price is the money column just before the extended price.
+    const cols = rawLine.trim().replace(/\s+[YN]$/, '').split(/\s{2,}/);
+    const money = cols.filter((c) => isMoneyToken(c));
+    const extendedPrice = parseAccountingMoney(lastToken);
+    const shipped = qtyShippedStr ?? qtyOrderedStr;
+    const shippedQty = shipped ? Math.abs(signed(shipped)) : 0;
+    // Where the unit-price column did not survive text extraction, derive it from extended / shipped.
+    const unitPrice =
+      money.length >= 2
+        ? Math.abs(parseAccountingMoney(money[money.length - 2]))
+        : shippedQty
+          ? Math.round((Math.abs(extendedPrice) / shippedQty) * 100) / 100
+          : null;
     lineNo++;
     lines.push({
       lineNo,
       itemNumber,
       description: description.trim(),
       qtyOrdered: qtyOrderedStr ? signed(qtyOrderedStr) : null,
-      qtyShipped: qtyShippedStr ? signed(qtyShippedStr) : null,
+      qtyShipped: shipped ? signed(shipped) : null,
       unitOfMeasure: um,
-      extendedPrice: parseAccountingMoney(lastToken),
+      unitPrice,
+      extendedPrice,
       exceptionCode: ex ? ex[1] : null,
+      glCode: null,
+      costGroup: null,
+      textLine: i,
     });
   }
+  void docType;
   return lines;
+}
+
+/**
+ * Give each line its McLane GL code (and so FOOD / NON_FOOD / MISC).
+ *
+ * The form prints every item's GL label ("5012 CAKES & DESSERTS") somewhere
+ * after the item, in the same order as the items (lines are sorted by GL code,
+ * "INV SORT: GL/ITEM DESC"), but not on the item's own row. So: count each GL
+ * code's labels to get the size of its group of consecutive items, then split
+ * the items into those groups. Where the label count is off by one or two
+ * (a label wrapped onto a page break), the boundary that makes the group's
+ * total equal McLane's own GL amount wins. Returns how many GL groups matched
+ * McLane's GL amount exactly; lines are only tagged when the split is sound.
+ */
+export function assignGlCodes(text: string, lines: McLaneLine[], glSummary: McLaneGlRow[]): { reconciled: number; groups: number } {
+  const cut = text.indexOf('Customer Account Summary');
+  const body = cut === -1 ? text : text.slice(0, cut);
+  const named = glSummary.filter((r) => r.name);
+  if (!named.length || !lines.length) return { reconciled: 0, groups: 0 };
+
+  // Every item row in document order (some have no readable price), and every GL label in document order.
+  const textLines = body.split('\n');
+  const items: { line: McLaneLine | null }[] = [];
+  const lineByText = new Map(lines.map((l) => [l.textLine, l]));
+  const labelCodes: string[] = [];
+  for (let i = 0; i < textLines.length; i++) {
+    const raw = textLines[i];
+    if (ITEM_ROW_RE.test(raw)) items.push({ line: lineByText.get(i) ?? null });
+    const hits: [number, string][] = [];
+    for (const r of named) {
+      const label = `${r.code} ${r.name}`;
+      let at = raw.indexOf(label);
+      while (at >= 0) {
+        hits.push([at, r.code]);
+        at = raw.indexOf(label, at + 1);
+      }
+    }
+    hits.sort((a, b) => a[0] - b[0]).forEach((h) => labelCodes.push(h[1]));
+  }
+
+  // Pair the i-th item with the i-th label. If the counts differ by one or two
+  // (a label or an item row split across a page break), drop the extra
+  // label(s) or item(s) at the positions that make the most GL rows add up to
+  // McLane's own GL amount to the cent.
+  const N = items.length;
+  const L = labelCodes.length;
+  const diff = L - N;
+  if (Math.abs(diff) > 2 || N === 0) return { reconciled: 0, groups: named.length };
+
+  const near = (a: number, b: number) => Math.abs(a - b) <= 0.01;
+  const rowsWithAmount = glSummary.filter((r) => Math.abs(r.amount) > 0.004);
+  const score = (codes: (string | null)[]) => {
+    const sums = new Map<string, number>();
+    const priced = new Map<string, boolean>();
+    codes.forEach((c, i) => {
+      if (!c) return;
+      const l = items[i].line;
+      if (l) sums.set(c, (sums.get(c) || 0) + l.extendedPrice);
+      else priced.set(c, false);
+    });
+    return rowsWithAmount.filter((r) => priced.get(r.code) !== false && sums.has(r.code) && near(sums.get(r.code)!, r.amount)).length;
+  };
+  const withoutLabels = (skip: number[]) => labelCodes.filter((_, j) => !skip.includes(j));
+  const codesSkippingItems = (skip: number[]) => {
+    const out: (string | null)[] = [];
+    let j = 0;
+    for (let i = 0; i < N; i++) out.push(skip.includes(i) ? null : labelCodes[j++] ?? null);
+    return out;
+  };
+
+  let best: (string | null)[] = diff === 0 ? labelCodes.slice() : [];
+  let bestScore = diff === 0 ? score(best) : -1;
+  const pick = (codes: (string | null)[]) => {
+    const sc = score(codes);
+    if (sc > bestScore) {
+      bestScore = sc;
+      best = codes;
+    }
+  };
+  if (diff === 1) for (let j = 0; j < L; j++) pick(withoutLabels([j]));
+  if (diff === 2) for (let j = 0; j < L; j++) for (let k = j + 1; k < L; k++) pick(withoutLabels([j, k]));
+  if (diff === -1) for (let i = 0; i < N; i++) pick(codesSkippingItems([i]));
+  if (diff === -2) for (let i = 0; i < N; i++) for (let k = i + 1; k < N; k++) pick(codesSkippingItems([i, k]));
+
+  best.forEach((code, i) => {
+    const l = items[i].line;
+    if (l && code) {
+      l.glCode = code;
+      l.costGroup = MCLANE_GL_COST_GROUPS[code] || 'MISC';
+    }
+  });
+  return { reconciled: Math.max(bestScore, 0), groups: rowsWithAmount.length };
 }

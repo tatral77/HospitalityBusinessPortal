@@ -12,6 +12,7 @@ export const REPORT_CATALOG = [
   { key: 'food-cost', title: 'Monthly Food Cost', params: ['year', 'month'] },
   { key: 'ap-aging', title: 'Accounts Payable Aging', params: ['storeId', 'asOf'] },
   { key: 'scheduled-labor', title: 'Scheduled Labor vs Sales', params: ['weekId'] },
+  { key: 'item-purchases', title: 'Item Purchases (Qty & Price)', params: ['from', 'to', 'storeId', 'groupBy', 'category'] },
 ];
 
 function round2(n: number) {
@@ -61,6 +62,8 @@ export class ReportsService {
         return this.apAging(user, q);
       case 'scheduled-labor':
         return this.scheduledLabor(user, q.weekId);
+      case 'item-purchases':
+        return this.itemPurchases(user, q);
       default:
         throw new NotFoundException(`Unknown report "${key}".`);
     }
@@ -367,6 +370,151 @@ export class ReportsService {
         netSale: sum('netSale'),
         actualLabor: sum('actualLabor'),
       },
+    };
+  }
+
+  /**
+   * Quantities and spend per item from posted / paid vendor invoices, by week,
+   * month or year. Credit memo lines reduce the totals. Periods use the
+   * delivery date when the invoice has one.
+   */
+  private async itemPurchases(user: any, q: Record<string, string>): Promise<ReportResult> {
+    const stores = await this.visibleStores(user, q.storeId);
+    const now = new Date();
+    const from = q.from || new Date(now.getFullYear(), 0, 1).toISOString().slice(0, 10);
+    const to = q.to || now.toISOString().slice(0, 10);
+    if (from > to) throw new BadRequestException('"From" must be on or before "To".');
+    const groupBy = ['week', 'month', 'year'].includes(q.groupBy) ? q.groupBy : 'none';
+    const category = ['FOOD', 'NON_FOOD', 'MISC'].includes(q.category) ? q.category : null;
+
+    const lines = await this.prisma.vendorInvoiceLine.findMany({
+      where: {
+        ...(category ? { category } : {}),
+        invoice: {
+          storeId: { in: stores.map((s) => s.id) },
+          status: { in: ['POSTED', 'PAID'] },
+          OR: [
+            { deliveryDate: { gte: new Date(from + 'T00:00:00.000Z'), lte: new Date(to + 'T23:59:59.999Z') } },
+            { deliveryDate: null, date: { gte: new Date(from + 'T00:00:00.000Z'), lte: new Date(to + 'T23:59:59.999Z') } },
+          ],
+        },
+      },
+      include: {
+        item: { select: { category: true, uom: true, description: true } },
+        invoice: { select: { id: true, type: true, vendorName: true, date: true, deliveryDate: true, week: { select: { label: true, year: true, weekNo: true } } } },
+      },
+    });
+
+    type Agg = {
+      period: string;
+      sortKey: string;
+      itemNo: string;
+      description: string;
+      vendor: string;
+      category: string;
+      uom: string;
+      qty: number;
+      amount: number;
+      minPrice: number | null;
+      maxPrice: number | null;
+      lastPrice: number | null;
+      lastDate: number;
+      invoices: Set<string>;
+    };
+    const map = new Map<string, Agg>();
+    for (const l of lines) {
+      const inv = l.invoice;
+      const when = inv.deliveryDate || inv.date;
+      const iso = when.toISOString();
+      const period =
+        groupBy === 'week'
+          ? inv.week?.label || 'Not in a week'
+          : groupBy === 'month'
+            ? iso.slice(0, 7)
+            : groupBy === 'year'
+              ? iso.slice(0, 4)
+              : '';
+      const sortKey =
+        groupBy === 'week' ? (inv.week ? `${inv.week.year}-${String(inv.week.weekNo).padStart(2, '0')}` : '9999') : period;
+      // Credit memo lines reduce purchases. McLane prints them negative already; others are made negative here.
+      const credit = inv.type === 'CREDIT';
+      const qty = credit && l.qtyShipped > 0 ? -l.qtyShipped : l.qtyShipped;
+      const amount = credit && l.extended > 0 ? -l.extended : l.extended;
+      const itemNo = l.vendorItemNo || '';
+      const desc = l.description || l.item?.description || '';
+      const key = `${period}|${inv.vendorName.toLowerCase()}|${itemNo || desc.toLowerCase()}`;
+      const a =
+        map.get(key) ||
+        ({
+          period,
+          sortKey,
+          itemNo,
+          description: desc,
+          vendor: inv.vendorName,
+          category: l.category || l.item?.category || '',
+          uom: l.unitOfMeasure || l.item?.uom || '',
+          qty: 0,
+          amount: 0,
+          minPrice: null,
+          maxPrice: null,
+          lastPrice: null,
+          lastDate: 0,
+          invoices: new Set<string>(),
+        } as Agg);
+      a.qty = round2(a.qty + qty);
+      a.amount = round2(a.amount + amount);
+      a.invoices.add(inv.id);
+      if (!credit && l.unitPrice > 0) {
+        a.minPrice = a.minPrice === null ? l.unitPrice : Math.min(a.minPrice, l.unitPrice);
+        a.maxPrice = a.maxPrice === null ? l.unitPrice : Math.max(a.maxPrice, l.unitPrice);
+        if (when.getTime() >= a.lastDate) {
+          a.lastDate = when.getTime();
+          a.lastPrice = l.unitPrice;
+        }
+      }
+      map.set(key, a);
+    }
+
+    const rows = Array.from(map.values())
+      .sort((x, y) => x.sortKey.localeCompare(y.sortKey) || y.amount - x.amount)
+      .map((a) => ({
+        period: a.period,
+        itemNo: a.itemNo,
+        description: a.description,
+        vendor: a.vendor,
+        category: a.category === 'NON_FOOD' ? 'Non-food' : a.category === 'FOOD' ? 'Food' : a.category === 'MISC' ? 'Misc' : '',
+        uom: a.uom,
+        qty: a.qty,
+        amount: a.amount,
+        avgPrice: a.qty ? round2(a.amount / a.qty) : null,
+        minPrice: a.minPrice,
+        maxPrice: a.maxPrice,
+        lastPrice: a.lastPrice,
+        invoices: a.invoices.size,
+      }));
+    const columns = [
+      ...(groupBy !== 'none' ? [{ key: 'period', label: groupBy === 'week' ? 'Week' : groupBy === 'month' ? 'Month' : 'Year' }] : []),
+      { key: 'itemNo', label: 'Item #' },
+      { key: 'description', label: 'Description' },
+      { key: 'vendor', label: 'Vendor' },
+      { key: 'category', label: 'Category' },
+      { key: 'uom', label: 'UOM' },
+      { key: 'qty', label: 'Qty', type: 'number' as const },
+      { key: 'amount', label: 'Spend', type: 'money' as const },
+      { key: 'avgPrice', label: 'Avg Price', type: 'money' as const },
+      { key: 'minPrice', label: 'Low Price', type: 'money' as const },
+      { key: 'maxPrice', label: 'High Price', type: 'money' as const },
+      { key: 'lastPrice', label: 'Last Price', type: 'money' as const },
+      { key: 'invoices', label: 'Invoices', type: 'number' as const },
+    ];
+    const sum = (k: 'qty' | 'amount') => round2(rows.reduce((t, r) => t + (r[k] || 0), 0));
+    return {
+      key: 'item-purchases',
+      title: 'Item Purchases (Qty & Price)',
+      subtitle: `${from} to ${to}${category ? ' · ' + category.replace('_', '-').toLowerCase() : ''} · ${stores.length === 1 ? storeLabel(stores[0]) : 'All visible stores'} · posted and paid invoices`,
+      columns,
+      rows,
+      totals: { qty: sum('qty'), amount: sum('amount') },
     };
   }
 }

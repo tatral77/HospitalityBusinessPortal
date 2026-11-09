@@ -72,6 +72,10 @@ The scripts find `pg_dump` / `pg_restore` / `psql` on `PATH` or under `C:\Progra
 
 Suggested schedule: a nightly Windows Task Scheduler job running `backup-db.ps1`, plus a copy of `backend/storage` (attachments) to the same destination.
 
+## Receipt scanning (OCR)
+
+Paid-out receipts are read with Tesseract OCR running inside the API (`tesseract.js`). The English model ships in the `@tesseract.js-data/eng` package, so nothing is downloaded at runtime and receipts never leave the server. Text PDFs are read with `pdftotext`. Scanned (image-only) PDFs cannot be read — ask staff to photograph the receipt instead. HEIC photos are refused with a message to switch the phone camera to JPG ("Most Compatible").
+
 ## Health check
 
 `GET http://localhost:4000/api/health` (no login) returns `{"status":"ok","database":"ok",...}` or HTTP 503 when the database is unreachable. Point uptime monitoring at it.

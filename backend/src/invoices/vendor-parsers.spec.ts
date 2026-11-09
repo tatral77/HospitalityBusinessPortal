@@ -39,6 +39,19 @@ describe('McLane and produce parsers on real invoices', () => {
     expect(g.misc).toBeCloseTo(misc, 2);
   });
 
+  it.each(mclane.slice(0, 3))('captures item lines with unit price, UOM and GL category for $file', async ({ file, food }) => {
+    const p = parseMcLaneText(await text(file));
+    const priced = p.lines.filter((l) => l.unitPrice !== null);
+    expect(priced.length / p.lines.length).toBeGreaterThan(0.9);
+    expect(p.lines.every((l) => l.unitOfMeasure)).toBe(true);
+    // Most lines get a McLane GL code, and most GL groups add up to McLane's own GL amounts.
+    expect(p.lines.filter((l) => l.costGroup).length / p.lines.length).toBeGreaterThan(0.95);
+    expect(p.glMatch.reconciled / p.glMatch.groups).toBeGreaterThan(0.6);
+    const lineFood = p.lines.filter((l) => l.costGroup === 'FOOD').reduce((a, l) => a + l.extendedPrice, 0);
+    // Line-level food stays within 10% of the GL summary's food total (a few lines are unreadable in the PDF).
+    expect(Math.abs(lineFood - food) / food).toBeLessThan(0.1);
+  });
+
   it('links the credit memo to its original invoice', async () => {
     const p = parseMcLaneText(await text('10_Sept_2026.pdf'));
     expect(p.docType).toBe('CREDIT_MEMO');

@@ -43,7 +43,16 @@ export async function pdftotextAvailable(): Promise<boolean> {
 }
 
 /** Layout-preserving text of a PDF. Throws if pdftotext is not installed. */
-export async function pdfToLayoutText(buffer: Buffer): Promise<string> {
+export function pdfToLayoutText(buffer: Buffer): Promise<string> {
+  return pdfToText(buffer, 'layout');
+}
+
+/**
+ * Text of a PDF. 'layout' keeps columns in place (McLane/produce invoices);
+ * 'raw' follows the content order, which keeps each receipt line's
+ * description and amount together.
+ */
+export async function pdfToText(buffer: Buffer, mode: 'layout' | 'raw'): Promise<string> {
   const bin = await findPdftotext();
   if (!bin) {
     throw new Error(
@@ -55,7 +64,7 @@ export async function pdfToLayoutText(buffer: Buffer): Promise<string> {
   const outputPath = join(dir, 'output.txt');
   try {
     await writeFile(inputPath, buffer);
-    await execFileAsync(bin, ['-layout', inputPath, outputPath], { timeout: 30000 });
+    await execFileAsync(bin, [mode === 'raw' ? '-raw' : '-layout', inputPath, outputPath], { timeout: 30000 });
     return await readFile(outputPath, 'utf8');
   } finally {
     await rm(dir, { recursive: true, force: true });

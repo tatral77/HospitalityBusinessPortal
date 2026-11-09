@@ -20,6 +20,7 @@ import { ReportsModule } from './reports/reports.module';
 import { WorkforceModule } from './workforce/workforce.module';
 import { ApprovalsModule } from './approvals/approvals.module';
 import { HealthModule } from './health/health.controller';
+import { ReceiptsModule } from './receipts/receipts.module';
 
 @Module({
   imports: [
@@ -36,6 +37,7 @@ import { HealthModule } from './health/health.controller';
     ReportsModule,
     WorkforceModule,
     ApprovalsModule,
+    ReceiptsModule,
     MasterModule,
     RecapModule,
     ExpensesModule,

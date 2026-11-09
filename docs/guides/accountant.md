@@ -15,6 +15,9 @@ Each invoice belongs to the Denny's week of its delivery date. The **Weekly Reca
 
 Price changes over 2% against the order guide are highlighted in red on the invoice lines, with the dollar impact.
 
+## What was bought (item purchases)
+Every posted invoice keeps its item lines (item #, quantity, unit, unit price, extended price, and food / non-food / misc). **Reports → Item Purchases** totals quantity and spend per item for any date range, by Denny's week, month or year, with average, low, high and last price — useful for spotting price increases and usage trends. Filter by store or by food / non-food. McLane invoice totals are split into food, non-food and misc (fees, discounts, fuel) exactly as McLane's GL summary shows.
+
 ## AP aging
 **Accounts Payable → AP Aging** shows unpaid posted invoices by vendor in current / 1–30 / 31–60 / 61–90 / 90+ day buckets. Due dates come from each vendor's payment terms (**Master Data → Vendors**). Export it from **Reports → Accounts Payable Aging**.
 

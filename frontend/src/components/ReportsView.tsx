@@ -12,6 +12,7 @@ const DESCRIPTIONS: Record<string, string> = {
   'food-cost': 'Monthly inventory food cost by store versus target, with overrides flagged.',
   'ap-aging': 'Posted, unpaid vendor invoices by days past due.',
   'scheduled-labor': 'Scheduled hours and labor dollars against net sales for a week.',
+  'item-purchases': 'Quantity and spend for every item bought on posted invoices, with average, low, high and last price — by week, month or year.',
 };
 
 function formatCell(v: any, type?: string) {
@@ -49,6 +50,8 @@ export default function ReportsView({
     from: new Date(now.getFullYear(), now.getMonth(), 1).toISOString().slice(0, 10),
     to: now.toISOString().slice(0, 10),
     asOf: now.toISOString().slice(0, 10),
+    groupBy: 'month',
+    category: '',
   });
   const [result, setResult] = useState<any>(null);
   const [loading, setLoading] = useState(false);
@@ -157,6 +160,26 @@ export default function ReportsView({
             {def?.params.includes('to') && (
               <Field label="To">
                 <input type="date" value={params.to} onChange={(e) => set('to', e.target.value)} className={inputCls} />
+              </Field>
+            )}
+            {def?.params.includes('groupBy') && (
+              <Field label="Break down by">
+                <select value={params.groupBy} onChange={(e) => set('groupBy', e.target.value)} className={inputCls}>
+                  <option value="none">Whole period</option>
+                  <option value="week">Denny&apos;s week</option>
+                  <option value="month">Month</option>
+                  <option value="year">Year</option>
+                </select>
+              </Field>
+            )}
+            {def?.params.includes('category') && (
+              <Field label="Category">
+                <select value={params.category} onChange={(e) => set('category', e.target.value)} className={inputCls}>
+                  <option value="">All</option>
+                  <option value="FOOD">Food</option>
+                  <option value="NON_FOOD">Non-food</option>
+                  <option value="MISC">Misc</option>
+                </select>
               </Field>
             )}
             {def?.params.includes('asOf') && (

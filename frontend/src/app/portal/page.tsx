@@ -38,7 +38,7 @@ import {
   Database,
   Store as StoreIcon,
 } from 'lucide-react';
-import { apiFetch, can, clearToken, getToken, setToken } from '@/lib/api';
+import { apiFetch, apiUpload, can, clearToken, getToken, setToken } from '@/lib/api';
 import NotificationBell from '@/components/NotificationBell';
 import ApprovalsView from '@/components/ApprovalsView';
 import PayablesView from '@/components/PayablesView';
@@ -160,6 +160,10 @@ export default function PortalPage() {
   const [poDesc, setPoDesc] = useState('');
   const [poEmployee, setPoEmployee] = useState('');
   const [poReceipt, setPoReceipt] = useState('');
+  // Receipt / small bill scanned for the paid out (attached to it after saving).
+  const [poReceiptFile, setPoReceiptFile] = useState<File | null>(null);
+  const [poScan, setPoScan] = useState<any>(null);
+  const [poScanning, setPoScanning] = useState(false);
   const [poFilterType, setPoFilterType] = useState('ALL');
 
   // Legacy Paid-Out Import Modal (FR-1.27)
@@ -421,8 +425,46 @@ export default function PortalPage() {
     }
   }
 
+  /** Read a receipt photo / PDF and pre-fill the paid-out form. */
+  async function handleScanReceipt(file: File | undefined) {
+    if (!file) return;
+    if (file.size > 10 * 1024 * 1024) {
+      showMessage('err', 'Receipts must be 10 MB or smaller.');
+      return;
+    }
+    setPoReceiptFile(file);
+    setPoReceipt(file.name);
+    setPoScan(null);
+    setPoScanning(true);
+    try {
+      const r = await apiUpload('/receipts/scan', file);
+      setPoScan(r);
+      if (r.total) setPoAmount(String(r.total));
+      const week = weeks.find((w: any) => w.id === selectedWeekId);
+      if (r.date && week) {
+        const start = String(week.startsAt).slice(0, 10);
+        const end = String(week.endsAt).slice(0, 10);
+        if (r.date >= start && r.date <= end) setPoDate(r.date);
+      }
+      const parts = [r.merchant, r.items?.length ? r.items.slice(0, 3).map((i: any) => i.description).join(', ') : null]
+        .filter(Boolean)
+        .join(' - ');
+      if (parts) setPoDesc(`${parts}${r.receiptNo ? ` (#${r.receiptNo})` : ''}`.slice(0, 180));
+      if (r.suggestedNatureId) setPoNatureId(r.suggestedNatureId);
+      showMessage(
+        'ok',
+        `Receipt read${r.source === 'OCR' ? ` (photo, ${r.ocrConfidence ?? '?'}% confidence)` : ''}. Check the details, then click Add.`,
+      );
+    } catch (err: any) {
+      showMessage('err', `${err.message} The file will still be attached when you add the paid out.`);
+    } finally {
+      setPoScanning(false);
+    }
+  }
+
   async function handleAddPaidOut(e: React.FormEvent) {
     e.preventDefault();
+    const beforeIds = new Set((recap?.paidOuts || []).map((p: any) => p.id));
     try {
       const updated = await apiFetch(
         `/recaps/store/${selectedStoreId}/week/${selectedWeekId}/paid-outs`,
@@ -439,11 +481,25 @@ export default function PortalPage() {
         },
       );
       setRecap(updated);
+      const created = (updated.paidOuts || []).find((p: any) => !beforeIds.has(p.id));
+      if (created && poReceiptFile) {
+        try {
+          await apiUpload(`/attachments/PAID_OUT/${created.id}`, poReceiptFile);
+          await loadRecap(selectedStoreId, selectedWeekId);
+        } catch (upErr: any) {
+          showMessage('err', `Paid out saved, but the receipt could not be attached: ${upErr.message}`);
+        }
+      }
       setPoAmount('');
       setPoDesc('');
       setPoEmployee('');
       setPoReceipt('');
-      showMessage('ok', 'Paid Out logged and routed through approval rules.');
+      setPoReceiptFile(null);
+      setPoScan(null);
+      showMessage(
+        'ok',
+        `Paid Out logged and routed through approval rules${created && poReceiptFile ? ' (receipt attached)' : ''}.`,
+      );
     } catch (err: any) {
       showMessage('err', err.message);
     }
@@ -1743,17 +1799,27 @@ export default function PortalPage() {
                     />
                   </div>
                   <div className="flex items-end gap-2">
-                    <div className="flex-1">
+                    <div className="flex-1 min-w-0">
                       <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                        Receipt Photo Ref
+                        Receipt / Bill (photo or PDF)
                       </label>
-                      <input
-                        type="text"
-                        placeholder="receipt.jpg"
-                        value={poReceipt}
-                        onChange={(e) => setPoReceipt(e.target.value)}
-                        className="w-full px-2.5 py-1.5 rounded-lg border border-amber-300 bg-white text-xs"
-                      />
+                      <label
+                        className={`w-full px-2.5 py-1.5 rounded-lg border border-dashed border-amber-400 bg-white text-xs flex items-center gap-1.5 cursor-pointer hover:bg-amber-50 ${poScanning ? 'opacity-60' : ''}`}
+                        title="Scan a receipt to fill in the amount, date and description"
+                      >
+                        <Upload className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                        <span className="truncate">{poScanning ? 'Reading receipt...' : poReceipt || 'Scan receipt'}</span>
+                        <input
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp,application/pdf,.pdf,.jpg,.jpeg,.png,.webp"
+                          className="hidden"
+                          disabled={poScanning}
+                          onChange={(e) => {
+                            handleScanReceipt(e.target.files?.[0]);
+                            e.target.value = '';
+                          }}
+                        />
+                      </label>
                     </div>
                     <button
                       type="submit"
@@ -1762,6 +1828,9 @@ export default function PortalPage() {
                       <Plus className="w-3.5 h-3.5" /> Add
                     </button>
                   </div>
+                  {poScan && (
+                    <ScanSummary scan={poScan} week={weeks.find((w: any) => w.id === selectedWeekId)} fmt={fmtCurrency} />
+                  )}
                 </form>
               )}
 
@@ -3305,3 +3374,45 @@ export default function PortalPage() {
   );
 }
 
+/** What was read from a scanned receipt, shown under the paid-out form. */
+function ScanSummary({ scan, week, fmt }: { scan: any; week: any; fmt: (n: number) => string }) {
+  const start = week ? String(week.startsAt).slice(0, 10) : null;
+  const end = week ? String(week.endsAt).slice(0, 10) : null;
+  const outside = scan.date && start && end && (scan.date < start || scan.date > end);
+  const warns: string[] = [
+    ...(scan.warnings || []),
+    ...(outside ? [`The receipt is dated ${scan.date}, outside the selected week. Pick the right week or date.`] : []),
+  ];
+  return (
+    <div className="sm:col-span-6 p-3 rounded-lg bg-white border border-amber-200 text-xs space-y-1.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="font-bold text-slate-900">
+          Read from {scan.source === 'OCR' ? 'photo' : 'PDF'}: {scan.merchant || 'unknown merchant'}
+        </span>
+        <span className="text-slate-500">
+          {scan.date || 'no date'} · Total {scan.total !== null ? fmt(scan.total) : '-'}
+          {scan.tax ? ` · Tax ${fmt(scan.tax)}` : ''}
+          {scan.paymentMethod ? ` · ${scan.paymentMethod}` : ''}
+          {scan.receiptNo ? ` · #${scan.receiptNo}` : ''}
+        </span>
+      </div>
+      {scan.items?.length > 0 && (
+        <div className="text-slate-600">
+          {scan.items.map((i: any, idx: number) => (
+            <span key={idx} className="inline-block mr-3">
+              {i.description} <strong>{fmt(i.amount)}</strong>
+            </span>
+          ))}
+        </div>
+      )}
+      {warns.length > 0 && (
+        <ul className="list-disc pl-5 text-amber-800">
+          {warns.map((w, i) => (
+            <li key={i}>{w}</li>
+          ))}
+        </ul>
+      )}
+      <div className="text-[11px] text-slate-400">The receipt file will be attached to the paid out when you click Add.</div>
+    </div>
+  );
+}

@@ -65,6 +65,8 @@ Manual invoices entered through `POST /inventory/invoices` are created as `POSTE
 
 **PDF parsers** — McLane invoices and credit memos are detected automatically and read with the McLane parser (totals and the food / non-food / misc split come from the "Customer Account Summary" GL rows; credit memos keep the original invoice number). Produce invoices need `vendorName` set to a produce vendor because the vendor name is not printed on the PDF. Other PDFs use a generic reader. All PDFs are read with Poppler's `pdftotext -layout`; see the RUNBOOK.
 
+**Lines and totals** — every invoice line is stored with item #, description, quantities, unit of measure, unit price, extended price and, for McLane, its GL code and category (FOOD / NON_FOOD / MISC). Invoice totals are kept as `foodAmount`, `nonFoodAmount` and `miscAmount` (McLane fees, discounts and surcharges), which add up to `total`.
+
 **Weeks** — an invoice belongs to the Denny's week of its delivery date (or invoice date when there is none). Only posted/paid invoices count in that week's recap.
 
 **CSV invoice format** — a header row with any of: `Item #`, `Description`, `Qty Ordered`, `Qty Shipped`, `Unit Price`, `Ext Price` (aliases accepted), optionally `Invoice #`, `Date`, `Vendor` on the first data row.
@@ -73,7 +75,12 @@ Manual invoices entered through `POST /inventory/invoices` are created as `POSTE
 | Method | Path | Permission | Notes |
 |---|---|---|---|
 | GET | `/reports` | `report.view` | Catalog with required parameters. |
-| GET | `/reports/:key?format=json\|csv\|xlsx&…` | `report.view` (+ `report.export` for csv/xlsx) | Keys: `weekly-recap` (weekId), `annual-summary` (storeId, year), `paid-outs` (from, to, storeId), `food-cost` (year, month), `ap-aging` (storeId, asOf), `scheduled-labor` (weekId). |
+| GET | `/reports/:key?format=json\|csv\|xlsx&…` | `report.view` (+ `report.export` for csv/xlsx) | Keys: `item-purchases` (from, to, storeId, groupBy = none\|week\|month\|year, category = FOOD\|NON_FOOD\|MISC), `weekly-recap` (weekId), `annual-summary` (storeId, year), `paid-outs` (from, to, storeId), `food-cost` (year, month), `ap-aging` (storeId, asOf), `scheduled-labor` (weekId). |
+
+## Receipts (paid-out scanning)
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| POST | `/receipts/scan` | `paidout.create` or `expense.create` | Multipart `file`: a text PDF or a photo (JPG/PNG/WEBP). Returns `{source: PDF_TEXT\|OCR, ocrConfidence, merchant, date, total, subtotal, tax, receiptNo, paymentMethod, items[], suggestedNatureId, warnings[]}`. Nothing is saved; the web app attaches the file to the paid out after it is created. |
 
 ## Notifications
 | Method | Path | Notes |

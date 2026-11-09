@@ -489,6 +489,7 @@ model VendorInvoice {
   total             Float
   foodAmount        Float
   nonFoodAmount     Float               @default(0)
+  miscAmount        Float               @default(0) // fees, discounts, surcharges (McLane GL 9xxx)
   fileName          String?
   syncedToRecap     Boolean             @default(true)
   status            String              @default("POSTED") // UPLOADED -> REVIEWED -> POSTED -> PAID, or VOID
@@ -526,6 +527,10 @@ model VendorInvoiceLine {
   item          Item?         @relation(fields: [itemId], references: [id])
   vendorItemNo  String?
   description   String?
+  lineNo        Int?
+  unitOfMeasure String?
+  glCode        String? // McLane GL code (e.g. 5012)
+  category      String? // FOOD, NON_FOOD, MISC
   qtyOrdered    Float         @default(0)
   qtyShipped    Float         @default(0)
   unitPrice     Float         @default(0)

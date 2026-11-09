@@ -113,7 +113,8 @@ describe('Accounts payable lifecycle and reports', () => {
       expect(res.body).toMatchObject({ invoiceNo: '82523944', type: 'INVOICE', status: 'UPLOADED', vendorName: 'McLane' });
       expect(res.body.total).toBeCloseTo(6927.73, 2);
       expect(res.body.foodAmount).toBeCloseTo(5963.64, 2);
-      expect(res.body.nonFoodAmount).toBeCloseTo(6927.73 - 5963.64, 2);
+      expect(res.body.nonFoodAmount).toBeCloseTo(942.02, 2);
+      expect(res.body.miscAmount).toBeCloseTo(22.07, 2);
       expect(res.body.date.slice(0, 10)).toBe('2026-08-05');
       expect(res.body.glSummary.rows.length).toBeGreaterThan(0);
       expect(res.body.parseWarnings.join(' ')).toMatch(/GL code 9999 has no label/);
@@ -197,6 +198,61 @@ describe('Accounts payable lifecycle and reports', () => {
     // A shift manager cannot move invoices.
     const shift = api(app, await login(app, USERS.shift));
     await shift.post(`/invoices/${up.body.id}/week`, { weekId: weekA.id }).expect(403);
+  });
+
+  it('stores McLane lines item by item and reports item quantities and prices by month', async () => {
+    const owner = api(app, await login(app, USERS.owner));
+    const acct = api(app, await login(app, USERS.accountant));
+    const store = fx.stores['7916'];
+    const up = await owner
+      .upload('/invoices/upload')
+      .field('storeId', store.id)
+      .attach('file', readFileSync(join(__dirname, 'fixtures', '9_sept_2026.pdf')), { filename: '9_sept_2026.pdf', contentType: 'application/pdf' })
+      .expect(201);
+    // Food, non-food and misc are kept separately and add up to the invoice total.
+    expect(up.body.foodAmount).toBeCloseTo(6879.75, 2);
+    expect(up.body.nonFoodAmount).toBeCloseTo(1069.3, 2);
+    expect(up.body.miscAmount).toBeCloseTo(-26.56, 2);
+    expect(up.body.foodAmount + up.body.nonFoodAmount + up.body.miscAmount).toBeCloseTo(up.body.total, 2);
+    const lines = up.body.lines;
+    expect(lines.length).toBeGreaterThan(80);
+    const apple = lines.find((l: any) => l.vendorItemNo === '211990');
+    expect(apple).toMatchObject({ description: 'APPLE CRISP', qtyShipped: 1, unitOfMeasure: 'CA', unitPrice: 57.16, extended: 57.16, glCode: '5012', category: 'FOOD' });
+    expect(lines.some((l: any) => l.category === 'NON_FOOD')).toBe(true);
+    expect(lines.every((l: any) => l.lineNo)).toBe(true);
+
+    await acct.post(`/invoices/${up.body.id}/post`).expect(201);
+    const rep = await acct
+      .get(`/reports/item-purchases?from=2026-09-01&to=2026-09-30&storeId=${store.id}&groupBy=month`)
+      .expect(200);
+    const row = rep.body.rows.find((r: any) => r.itemNo === '211990');
+    expect(row).toMatchObject({ period: '2026-09', description: 'APPLE CRISP', vendor: 'McLane', category: 'Food', qty: 1, amount: 57.16, avgPrice: 57.16 });
+    expect(rep.body.columns.map((c: any) => c.key)).toEqual(expect.arrayContaining(['period', 'qty', 'amount', 'avgPrice', 'lastPrice']));
+    const nonFood = await acct
+      .get(`/reports/item-purchases?from=2026-09-01&to=2026-09-30&storeId=${store.id}&category=NON_FOOD`)
+      .expect(200);
+    expect(nonFood.body.rows.length).toBeGreaterThan(0);
+    expect(nonFood.body.rows.every((r: any) => r.category === 'Non-food')).toBe(true);
+  });
+
+  it('scans a receipt photo and a PDF bill for a paid out', async () => {
+    const shift = api(app, await login(app, USERS.shift));
+    const photo = await shift
+      .upload('/receipts/scan')
+      .attach('file', readFileSync(join(__dirname, 'fixtures', 'receipt_heb.png')), { filename: 'receipt.png', contentType: 'image/png' })
+      .expect(201);
+    expect(photo.body).toMatchObject({ source: 'OCR', merchant: 'H-E-B BRENHAM', date: '2026-11-05', total: 18.63 });
+    expect(photo.body.suggestedNatureId).toBe(fx.natures.paidOut.FOOD_PAID_OUT.id);
+    const pdf = await shift
+      .upload('/receipts/scan')
+      .attach('file', readFileSync(join(__dirname, 'fixtures', 'receipt_homedepot.pdf')), { filename: 'bill.pdf', contentType: 'application/pdf' })
+      .expect(201);
+    expect(pdf.body).toMatchObject({ source: 'PDF_TEXT', total: 44.85, tax: 3.42 });
+    expect(pdf.body.suggestedNatureId).toBe(fx.natures.paidOut.MAINTENANCE.id);
+    await shift
+      .upload('/receipts/scan')
+      .attach('file', Buffer.from('hello'), { filename: 'note.txt', contentType: 'text/plain' })
+      .expect(400);
   });
 
   it('rejects files that are not invoices', async () => {

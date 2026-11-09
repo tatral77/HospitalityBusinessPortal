@@ -39,15 +39,21 @@ interface NormalizedInvoice {
   originalInvoiceNo: string | null;
   total: number | null;
   foodAmount: number | null; // null = derive from matched lines
+  nonFoodAmount: number | null; // null = total - food - misc
+  miscAmount: number;
   glSummary: any | null;
   lines: {
+    lineNo: number | null;
     vendorItemNo: string | null;
     description: string;
     qtyOrdered: number;
     qtyShipped: number;
+    unitOfMeasure: string | null;
     unitPrice: number;
     extended: number;
     exceptionCode: string | null;
+    glCode: string | null;
+    category: string | null; // FOOD, NON_FOOD, MISC
   }[];
   warnings: string[];
 }
@@ -84,7 +90,7 @@ export class InvoicesService {
     store: { select: { id: true, storeNo: true, city: true, state: true } },
     week: { select: { id: true, label: true, weekNo: true, year: true } },
     vendor: { select: { id: true, name: true, termsDays: true } },
-    lines: { include: { item: true } },
+    lines: { include: { item: true }, orderBy: [{ lineNo: 'asc' as const }, { id: 'asc' as const }] },
   };
 
   /**
@@ -344,13 +350,18 @@ export class InvoicesService {
       if (!item || item.category !== 'NON_FOOD') lineFood += l.extended;
       return {
         itemId: item?.id || null,
+        lineNo: l.lineNo,
         vendorItemNo: l.vendorItemNo,
         description: l.description,
         qtyOrdered: l.qtyOrdered,
         qtyShipped: l.qtyShipped,
+        unitOfMeasure: l.unitOfMeasure,
         unitPrice: l.unitPrice,
         extended: l.extended,
         exceptionCode: l.exceptionCode || null,
+        glCode: l.glCode,
+        // The parser's category (McLane GL) wins; otherwise the order guide's item category.
+        category: l.category || (item ? (item.category === 'NON_FOOD' ? 'NON_FOOD' : 'FOOD') : null),
       };
     });
     if (unmatched && inv.foodAmount === null) {
@@ -366,6 +377,8 @@ export class InvoicesService {
         : inv.lines.length
           ? round2(Math.min(Math.abs(lineFood), total))
           : total;
+    const miscAmount = round2(inv.miscAmount || 0);
+    const nonFoodAmount = inv.nonFoodAmount !== null ? round2(inv.nonFoodAmount) : round2(total - foodAmount - miscAmount);
 
     if (inv.type === 'CREDIT' && inv.originalInvoiceNo) {
       const original = await this.prisma.vendorInvoice.findFirst({
@@ -402,7 +415,8 @@ export class InvoicesService {
         originalInvoiceNo: inv.originalInvoiceNo,
         total,
         foodAmount,
-        nonFoodAmount: round2(total - foodAmount),
+        nonFoodAmount,
+        miscAmount,
         fileName: file.originalname,
         syncedToRecap: false,
         status: 'UPLOADED',
@@ -482,6 +496,12 @@ export class InvoicesService {
       }
     }
     const isCredit = p.docType === 'CREDIT_MEMO' || p.accountTotals.total < 0;
+    // Credits are stored as positive amounts with type CREDIT, so flip the signs.
+    const sign = isCredit ? -1 : 1;
+    const unassigned = p.lines.filter((l) => !l.costGroup).length;
+    if (unassigned) {
+      warnings.push(`${unassigned} line(s) could not be matched to a McLane GL code; their category is taken from the order guide where possible.`);
+    }
     const exception = p.lines.find((l) => l.exceptionCode)?.exceptionCode;
     return {
       parser: 'MCLANE',
@@ -498,18 +518,31 @@ export class InvoicesService {
       reasonCode: isCredit ? (exception ? MCLANE_EXCEPTION_REASONS[exception] : null) : null,
       originalInvoiceNo: p.originalInvoiceNumber,
       total: Math.abs(p.accountTotals.total),
-      foodAmount: Math.abs(groups.food),
-      glSummary: { rows: p.glSummary, accountTotals: p.accountTotals, food: groups.food, nonFood: groups.nonFood, misc: groups.misc },
+      foodAmount: round2(sign * groups.food),
+      nonFoodAmount: round2(sign * groups.nonFood),
+      miscAmount: round2(sign * groups.misc),
+      glSummary: {
+        rows: p.glSummary,
+        accountTotals: p.accountTotals,
+        food: groups.food,
+        nonFood: groups.nonFood,
+        misc: groups.misc,
+        linesMatched: p.glMatch,
+      },
       lines: p.lines.map((l) => {
         const shipped = l.qtyShipped ?? 0;
         return {
+          lineNo: l.lineNo,
           vendorItemNo: l.itemNumber,
           description: l.description,
           qtyOrdered: l.qtyOrdered ?? 0,
           qtyShipped: shipped,
-          unitPrice: shipped ? round2(Math.abs(l.extendedPrice / shipped)) : 0,
+          unitOfMeasure: l.unitOfMeasure,
+          unitPrice: l.unitPrice ?? (shipped ? round2(Math.abs(l.extendedPrice / shipped)) : 0),
           extended: l.extendedPrice,
           exceptionCode: l.exceptionCode,
+          glCode: l.glCode,
+          category: l.costGroup,
         };
       }),
       warnings,
@@ -549,15 +582,22 @@ export class InvoicesService {
       originalInvoiceNo: null,
       total: p.total,
       foodAmount: p.total,
+      nonFoodAmount: 0,
+      miscAmount: 0,
       glSummary: null,
+      // As in the previous app, produce invoices post entirely to produce (food).
       lines: p.lines.map((l) => ({
+        lineNo: l.lineNo,
         vendorItemNo: l.itemNumber,
         description: l.description,
         qtyOrdered: l.qty,
         qtyShipped: l.qty,
+        unitOfMeasure: l.unitOfMeasure,
         unitPrice: l.unitPrice,
         extended: l.extendedPrice,
         exceptionCode: null,
+        glCode: '5072',
+        category: 'FOOD',
       })),
       warnings,
     };
@@ -580,8 +620,17 @@ export class InvoicesService {
       originalInvoiceNo: null,
       total: p.total,
       foodAmount: null,
+      nonFoodAmount: null,
+      miscAmount: 0,
       glSummary: null,
-      lines: p.lines.map((l) => ({ ...l, exceptionCode: null })),
+      lines: p.lines.map((l, i) => ({
+        ...l,
+        lineNo: i + 1,
+        unitOfMeasure: null,
+        exceptionCode: null,
+        glCode: null,
+        category: null,
+      })),
       warnings: [...p.warnings],
     };
   }
@@ -613,7 +662,7 @@ export class InvoicesService {
     if (food < 0 || food > total) throw new BadRequestException('Food amount must be between $0 and the total.');
     data.total = total;
     data.foodAmount = food;
-    data.nonFoodAmount = round2(total - food);
+    data.nonFoodAmount = round2(total - food - (inv.miscAmount || 0));
     let date = inv.date;
     if (dto.date !== undefined) {
       const d = normalizeDate(dto.date);

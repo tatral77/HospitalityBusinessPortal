@@ -2,7 +2,7 @@
 
 ## Daily
 - Approve paid outs your shift managers enter, up to your limit, from **Approvals** (or directly in the recap). Larger amounts go to the Director or Owner automatically.
-- Ask for a **receipt photo** on each paid out: click **📎 Attach** on the paid-out row and upload the picture or PDF.
+- Ask for a **receipt** on each paid out. On the paid-out form, **Scan receipt** reads a photo or PDF bill and fills in the amount, date, description and nature; the receipt is attached when the paid out is added. For an existing paid out, click **📎 Attach** on its row.
 
 ## Weekly recap
 1. Enter net sale and labor, check paid outs, paid ins and cash deposits.
