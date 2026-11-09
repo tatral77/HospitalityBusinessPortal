@@ -985,48 +985,6 @@ export default function PortalPage() {
             </button>
           </div>
         </div>
-
-        {/* Navigation Tabs */}
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex overflow-x-auto border-t border-slate-800 bg-slate-900/95">
-          {(
-            [
-              { key: 'DASHBOARD', en: 'Portfolio Dashboard', es: 'Panel Multi-Tienda', icon: LayoutDashboard, show: true },
-              { key: 'APPROVALS', en: 'Approvals', es: 'Aprobaciones', icon: ClipboardCheck, show: can(user, 'paidout.approve', 'expense.approve', 'invoice.review', 'invoice.post') },
-              { key: 'RECAP', en: 'Weekly Recap Workbook', es: 'Reporte Semanal', icon: FileSpreadsheet, show: true },
-              { key: 'INVENTORY', en: 'Inventory & Food Cost', es: 'Inventario y Costo de Alimentos', icon: Package, show: true },
-              { key: 'PAYABLES', en: 'Accounts Payable', es: 'Cuentas por Pagar', icon: FileText, show: can(user, 'invoice.view') },
-              { key: 'PAYROLL', en: 'Payroll, Tip Audit & HR', es: 'Nómina, Propinas y RRHH', icon: Users, show: true },
-              { key: 'WORKFORCE', en: 'Employees & Scheduling', es: 'Empleados y Horarios', icon: CalendarDays, show: can(user, 'employee.view', 'schedule.edit') },
-              { key: 'FINANCIALS', en: 'DSR, 3PD, DFO & Entity P&L', es: 'Ventas DSR, 3PD, DFO y P&L', icon: Landmark, show: true },
-              { key: 'PERFORMANCE', en: 'Brand KPIs, Facilities & Growth', es: 'KPIs, Auditorías, Equipos y M&A', icon: Award, show: true },
-              { key: 'SUMMARY', en: '52-Week & Monthly View', es: 'Resumen 52 Semanas / Mes', icon: CalendarRange, show: true },
-              { key: 'REPORTS', en: 'Reports & Exports', es: 'Reportes y Exportación', icon: BarChart3, show: can(user, 'report.view') },
-              { key: 'EXPENSES', en: 'Expense Approvals', es: 'Solicitudes de Gastos', icon: Receipt, show: true },
-              { key: 'MEMOS', en: 'Staff Memos', es: 'Memorandos de Personal', icon: Megaphone, show: true },
-              { key: 'ADMIN', en: 'Stores, Users & Audit', es: 'Tiendas, Usuarios y Auditoría', icon: Settings, show: true },
-            ] as { key: TabKey; en: string; es: string; icon: any; show: boolean }[]
-          )
-            .filter((t) => t.show)
-            .map((t, i) => ({ key: t.key, icon: t.icon, label: `${i + 1}. ${lang === 'ES' ? t.es : t.en}` }))
-            .map((tab) => {
-            const Icon = tab.icon;
-            const active = activeTab === tab.key;
-            return (
-              <button
-                key={tab.key}
-                onClick={() => goToTab(tab.key)}
-                className={`px-4 py-3 text-xs font-bold flex items-center gap-2 border-b-2 whitespace-nowrap transition ${
-                  active
-                    ? 'border-amber-400 text-amber-400 bg-slate-800/60'
-                    : 'border-transparent text-slate-400 hover:text-white hover:bg-slate-800/30'
-                }`}
-              >
-                <Icon className="w-4 h-4" />
-                {tab.label}
-              </button>
-            );
-          })}
-        </div>
       </header>
 
       {/* Toast Notification */}
@@ -1049,8 +1007,87 @@ export default function PortalPage() {
         </div>
       )}
 
-      {/* Main Content Container */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+      {/* Workspace Body: Left Sidebar Navigation Menu + Main Content on Right */}
+      <div className="flex-1 flex flex-col lg:flex-row w-full">
+        {/* Left Sidebar Navigation */}
+        <aside className="no-print w-full lg:w-72 shrink-0 bg-slate-900 text-white border-b lg:border-b-0 lg:border-r border-slate-800 lg:sticky lg:top-[61px] lg:h-[calc(100vh-61px)] overflow-y-auto flex flex-col justify-between">
+          <div className="p-3 space-y-1">
+            <div className="px-3 py-2 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+              {lang === 'ES' ? 'Módulos de Operación (Fases 1–5)' : 'Operations Modules (Phases 1–5)'}
+            </div>
+            {(
+              [
+                { key: 'DASHBOARD', en: 'Portfolio Dashboard', es: 'Panel Multi-Tienda', badge: 'Phase 1', icon: LayoutDashboard, show: true },
+                { key: 'APPROVALS', en: 'Approvals', es: 'Aprobaciones', badge: 'Queue', icon: ClipboardCheck, show: can(user, 'paidout.approve', 'expense.approve', 'invoice.review', 'invoice.post') },
+                { key: 'RECAP', en: 'Weekly Recap Workbook', es: 'Reporte Semanal', badge: 'Phase 1', icon: FileSpreadsheet, show: true },
+                { key: 'INVENTORY', en: 'Inventory & Food Cost', es: 'Inventario y Costo de Alimentos', badge: 'Phase 2', icon: Package, show: true },
+                { key: 'PAYABLES', en: 'Accounts Payable', es: 'Cuentas por Pagar', badge: 'AP', icon: FileText, show: can(user, 'invoice.view') },
+                { key: 'PAYROLL', en: 'Payroll, Tip Audit & HR', es: 'Nómina, Propinas y RRHH', badge: 'Phase 3', icon: Users, show: true },
+                { key: 'WORKFORCE', en: 'Employees & Scheduling', es: 'Empleados y Horarios', badge: 'HR', icon: CalendarDays, show: can(user, 'employee.view', 'schedule.edit') },
+                { key: 'FINANCIALS', en: 'DSR, 3PD, DFO & Entity P&L', es: 'Ventas DSR, 3PD, DFO y P&L', badge: 'Phase 4', icon: Landmark, show: true },
+                { key: 'PERFORMANCE', en: 'Brand KPIs, Facilities & Growth', es: 'KPIs, Auditorías, Equipos y M&A', badge: 'Phase 5', icon: Award, show: true },
+                { key: 'SUMMARY', en: '52-Week & Monthly View', es: 'Resumen 52 Semanas / Mes', badge: 'Phase 1', icon: CalendarRange, show: true },
+                { key: 'REPORTS', en: 'Reports & Exports', es: 'Reportes y Exportación', badge: 'Reports', icon: BarChart3, show: can(user, 'report.view') },
+                { key: 'EXPENSES', en: 'Expense Approvals', es: 'Solicitudes de Gastos', badge: 'Phase 1', icon: Receipt, show: true },
+                { key: 'MEMOS', en: 'Staff Memos', es: 'Memorandos de Personal', badge: 'Phase 1', icon: Megaphone, show: true },
+                { key: 'ADMIN', en: 'Stores, Users & Audit', es: 'Tiendas, Usuarios y Auditoría', badge: 'Admin', icon: Settings, show: true },
+              ] as { key: TabKey; en: string; es: string; badge: string; icon: any; show: boolean }[]
+            )
+              .filter((t) => t.show)
+              .map((t, i) => ({ key: t.key, icon: t.icon, badge: t.badge, label: `${i + 1}. ${lang === 'ES' ? t.es : t.en}` }))
+              .map((tab) => {
+              const Icon = tab.icon;
+              const active = activeTab === tab.key;
+              return (
+                <button
+                  key={tab.key}
+                  onClick={() => goToTab(tab.key)}
+                  className={`w-full px-3 py-2.5 rounded-xl text-xs font-bold flex items-center justify-between gap-2 text-left transition ${
+                    active
+                      ? 'bg-amber-400 text-slate-950 shadow-sm'
+                      : 'text-slate-300 hover:text-white hover:bg-slate-800/70'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5 truncate">
+                    <Icon
+                      className={`w-4 h-4 shrink-0 ${
+                        active ? 'text-red-700' : 'text-amber-400/80'
+                      }`}
+                    />
+                    <span className="truncate">{tab.label}</span>
+                  </span>
+                  <span
+                    className={`text-[10px] px-1.5 py-0.5 rounded font-extrabold shrink-0 ${
+                      active
+                        ? 'bg-slate-900/15 text-slate-950'
+                        : 'bg-slate-800 text-slate-400'
+                    }`}
+                  >
+                    {tab.badge}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Active Context Card at Bottom of Left Sidebar */}
+          <div className="p-3 m-3 rounded-xl bg-slate-800/80 border border-slate-700/80 text-[11px] text-slate-300 space-y-1">
+            <div className="font-bold text-amber-300 uppercase tracking-wider text-[10px]">
+              Active Store Context
+            </div>
+            <div className="font-semibold text-white truncate">
+              {stores.find((s) => s.id === selectedStoreId)?.name || 'Select Store'}
+            </div>
+            <div className="text-slate-400 truncate">
+              Entity:{' '}
+              {stores.find((s) => s.id === selectedStoreId)?.entity?.legalName || '—'} (
+              {stores.find((s) => s.id === selectedStoreId)?.entity?.adpCompanyCode || '—'})
+            </div>
+          </div>
+        </aside>
+
+        {/* Main Content Container */}
+        <main className="flex-1 min-w-0 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
         {/* ================================================================= */}
         {/* TAB 1: PORTFOLIO DASHBOARD (FR-1.15 & FR-1.18)                    */}
         {/* ================================================================= */}
@@ -3080,7 +3117,8 @@ export default function PortalPage() {
             showMessage={showMessage}
           />
         )}
-      </main>
+        </main>
+      </div>
 
       {/* Reopen Locked Week Modal (FR-1.12) */}
       {showReopenModal && (
