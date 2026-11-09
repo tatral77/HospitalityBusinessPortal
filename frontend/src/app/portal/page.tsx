@@ -865,91 +865,6 @@ export default function PortalPage() {
             </button>
           </div>
         </div>
-
-        {/* Navigation Tabs */}
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex overflow-x-auto border-t border-slate-800 bg-slate-900/95">
-          {[
-            {
-              key: 'DASHBOARD' as TabKey,
-              label: lang === 'ES' ? '1. Panel Multi-Tienda' : '1. Portfolio Dashboard',
-              icon: LayoutDashboard,
-            },
-            {
-              key: 'RECAP' as TabKey,
-              label: lang === 'ES' ? '2. Reporte Semanal' : '2. Weekly Recap Workbook',
-              icon: FileSpreadsheet,
-            },
-            {
-              key: 'INVENTORY' as TabKey,
-              label:
-                lang === 'ES'
-                  ? '3. Inventario y Costo de Alimentos (Fase 2)'
-                  : '3. Inventory & Food Cost (Phase 2)',
-              icon: Package,
-            },
-            {
-              key: 'PAYROLL' as TabKey,
-              label:
-                lang === 'ES'
-                  ? '4. Nómina, Propinas y RRHH (Fase 3)'
-                  : '4. Payroll, Tip Audit & HR (Phase 3)',
-              icon: Users,
-            },
-            {
-              key: 'FINANCIALS' as TabKey,
-              label:
-                lang === 'ES'
-                  ? '5. Ventas DSR, 3PD, DFO y P&L (Fase 4)'
-                  : '5. DSR, 3PD, DFO & Entity P&L (Phase 4)',
-              icon: Landmark,
-            },
-            {
-              key: 'PERFORMANCE' as TabKey,
-              label:
-                lang === 'ES'
-                  ? '6. KPIs, Auditorías, Equipos y M&A (Fase 5)'
-                  : '6. Brand KPIs, Facilities & Growth (Phase 5)',
-              icon: Award,
-            },
-            {
-              key: 'SUMMARY' as TabKey,
-              label: lang === 'ES' ? '7. Resumen 52 Semanas / Mes' : '7. 52-Week & Monthly View',
-              icon: CalendarRange,
-            },
-            {
-              key: 'EXPENSES' as TabKey,
-              label: lang === 'ES' ? '8. Solicitudes de Gastos' : '8. Expense Approvals',
-              icon: Receipt,
-            },
-            {
-              key: 'MEMOS' as TabKey,
-              label: lang === 'ES' ? '9. Memorandos de Personal' : '9. Staff Memos',
-              icon: Megaphone,
-            },
-            {
-              key: 'ADMIN' as TabKey,
-              label: lang === 'ES' ? '10. Tiendas, Usuarios y Auditoría' : '10. Stores, Users & Audit',
-              icon: Settings,
-            },
-          ].map((tab) => {
-            const Icon = tab.icon;
-            const active = activeTab === tab.key;
-            return (
-              <button
-                key={tab.key}
-                onClick={() => setActiveTab(tab.key)}
-                className={`px-4 py-3 text-xs font-bold flex items-center gap-2 border-b-2 whitespace-nowrap transition ${
-                  active
-                    ? 'border-amber-400 text-amber-400 bg-slate-800/60'
-                    : 'border-transparent text-slate-400 hover:text-white hover:bg-slate-800/30'
-                }`}
-              >
-                <Icon className="w-4 h-4" />
-                {tab.label}
-              </button>
-            );
-          })}
-        </div>
       </header>
 
       {/* Toast Notification */}
@@ -972,8 +887,141 @@ export default function PortalPage() {
         </div>
       )}
 
-      {/* Main Content Container */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+      {/* Workspace Body: Left Sidebar Navigation Menu + Main Content on Right */}
+      <div className="flex-1 flex flex-col lg:flex-row w-full">
+        {/* Left Sidebar Navigation */}
+        <aside className="no-print w-full lg:w-72 shrink-0 bg-slate-900 text-white border-b lg:border-b-0 lg:border-r border-slate-800 lg:sticky lg:top-[61px] lg:h-[calc(100vh-61px)] overflow-y-auto flex flex-col justify-between">
+          <div className="p-3 space-y-1">
+            <div className="px-3 py-2 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+              {lang === 'ES' ? 'Módulos de Operación (Fases 1–5)' : 'Operations Modules (Phases 1–5)'}
+            </div>
+            {[
+              {
+                key: 'DASHBOARD' as TabKey,
+                label: lang === 'ES' ? '1. Panel Multi-Tienda' : '1. Portfolio Dashboard',
+                badge: 'Phase 1',
+                icon: LayoutDashboard,
+              },
+              {
+                key: 'RECAP' as TabKey,
+                label: lang === 'ES' ? '2. Reporte Semanal' : '2. Weekly Recap Workbook',
+                badge: 'Phase 1',
+                icon: FileSpreadsheet,
+              },
+              {
+                key: 'INVENTORY' as TabKey,
+                label:
+                  lang === 'ES'
+                    ? '3. Inventario y Costo de Alimentos'
+                    : '3. Inventory & Food Cost',
+                badge: 'Phase 2',
+                icon: Package,
+              },
+              {
+                key: 'PAYROLL' as TabKey,
+                label:
+                  lang === 'ES'
+                    ? '4. Nómina, Propinas y RRHH'
+                    : '4. Payroll, Tip Audit & HR',
+                badge: 'Phase 3',
+                icon: Users,
+              },
+              {
+                key: 'FINANCIALS' as TabKey,
+                label:
+                  lang === 'ES'
+                    ? '5. Ventas DSR, 3PD, DFO y P&L'
+                    : '5. DSR, 3PD, DFO & Entity P&L',
+                badge: 'Phase 4',
+                icon: Landmark,
+              },
+              {
+                key: 'PERFORMANCE' as TabKey,
+                label:
+                  lang === 'ES'
+                    ? '6. KPIs, Auditorías, Equipos y M&A'
+                    : '6. Brand KPIs, Facilities & Growth',
+                badge: 'Phase 5',
+                icon: Award,
+              },
+              {
+                key: 'SUMMARY' as TabKey,
+                label: lang === 'ES' ? '7. Resumen 52 Semanas / Mes' : '7. 52-Week & Monthly View',
+                badge: 'Phase 1',
+                icon: CalendarRange,
+              },
+              {
+                key: 'EXPENSES' as TabKey,
+                label: lang === 'ES' ? '8. Solicitudes de Gastos' : '8. Expense Approvals',
+                badge: 'Phase 1',
+                icon: Receipt,
+              },
+              {
+                key: 'MEMOS' as TabKey,
+                label: lang === 'ES' ? '9. Memorandos de Personal' : '9. Staff Memos',
+                badge: 'Phase 1',
+                icon: Megaphone,
+              },
+              {
+                key: 'ADMIN' as TabKey,
+                label:
+                  lang === 'ES' ? '10. Tiendas, Usuarios y Auditoría' : '10. Stores, Users & Audit',
+                badge: 'Admin',
+                icon: Settings,
+              },
+            ].map((tab) => {
+              const Icon = tab.icon;
+              const active = activeTab === tab.key;
+              return (
+                <button
+                  key={tab.key}
+                  onClick={() => setActiveTab(tab.key)}
+                  className={`w-full px-3 py-2.5 rounded-xl text-xs font-bold flex items-center justify-between gap-2 text-left transition ${
+                    active
+                      ? 'bg-amber-400 text-slate-950 shadow-sm'
+                      : 'text-slate-300 hover:text-white hover:bg-slate-800/70'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5 truncate">
+                    <Icon
+                      className={`w-4 h-4 shrink-0 ${
+                        active ? 'text-red-700' : 'text-amber-400/80'
+                      }`}
+                    />
+                    <span className="truncate">{tab.label}</span>
+                  </span>
+                  <span
+                    className={`text-[10px] px-1.5 py-0.5 rounded font-extrabold shrink-0 ${
+                      active
+                        ? 'bg-slate-900/15 text-slate-950'
+                        : 'bg-slate-800 text-slate-400'
+                    }`}
+                  >
+                    {tab.badge}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Active Context Card at Bottom of Left Sidebar */}
+          <div className="p-3 m-3 rounded-xl bg-slate-800/80 border border-slate-700/80 text-[11px] text-slate-300 space-y-1">
+            <div className="font-bold text-amber-300 uppercase tracking-wider text-[10px]">
+              Active Store Context
+            </div>
+            <div className="font-semibold text-white truncate">
+              {stores.find((s) => s.id === selectedStoreId)?.name || 'Select Store'}
+            </div>
+            <div className="text-slate-400 truncate">
+              Entity:{' '}
+              {stores.find((s) => s.id === selectedStoreId)?.entity?.legalName || '—'} (
+              {stores.find((s) => s.id === selectedStoreId)?.entity?.adpCompanyCode || '—'})
+            </div>
+          </div>
+        </aside>
+
+        {/* Main Content Container */}
+        <main className="flex-1 min-w-0 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
         {/* ================================================================= */}
         {/* TAB 1: PORTFOLIO DASHBOARD (FR-1.15 & FR-1.18)                    */}
         {/* ================================================================= */}
@@ -2846,7 +2894,8 @@ export default function PortalPage() {
             showMessage={showMessage}
           />
         )}
-      </main>
+        </main>
+      </div>
 
       {/* Reopen Locked Week Modal (FR-1.12) */}
       {showReopenModal && (
