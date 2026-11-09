@@ -1,0 +1,3019 @@
+'use client';
+
+import React, { useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import {
+  LayoutDashboard,
+  FileSpreadsheet,
+  CalendarRange,
+  Receipt,
+  Megaphone,
+  Settings,
+  LogOut,
+  CheckCircle2,
+  AlertTriangle,
+  Lock,
+  Unlock,
+  Plus,
+  Trash2,
+  Download,
+  Printer,
+  Upload,
+  ShieldAlert,
+  Building2,
+  UserCheck,
+  Globe,
+  RefreshCw,
+  Package,
+  Users,
+  Landmark,
+  Award,
+} from 'lucide-react';
+import { apiFetch, clearToken, getToken, setToken } from '@/lib/api';
+import InventoryModuleView from '@/components/InventoryModuleView';
+import PayrollModuleView from '@/components/PayrollModuleView';
+import FinancialsModuleView from '@/components/FinancialsModuleView';
+import PerformanceModuleView from '@/components/PerformanceModuleView';
+
+type TabKey =
+  | 'DASHBOARD'
+  | 'RECAP'
+  | 'INVENTORY'
+  | 'PAYROLL'
+  | 'FINANCIALS'
+  | 'PERFORMANCE'
+  | 'SUMMARY'
+  | 'EXPENSES'
+  | 'MEMOS'
+  | 'ADMIN';
+
+const QUICK_SWITCH_USERS = [
+  { label: 'Owner (Shahzad)', email: 'owner@lonestarhospitality.com' },
+  { label: 'Dir of Ops (Tariq)', email: 'dirops@lonestarhospitality.com' },
+  { label: 'Accountant (Elena)', email: 'accountant@lonestarhospitality.com' },
+  { label: 'Dual-Store GM (Carlos #7916/#8615)', email: 'gm.brenham@lonestarhospitality.com' },
+  { label: 'GM+MUM (Angela #7631/#8594)', email: 'gm.collegestation@lonestarhospitality.com' },
+  { label: 'GM Lake Charles (Renee #9318)', email: 'gm.lakecharles@lonestarhospitality.com' },
+  { label: 'Shift Mgr (David #7916)', email: 'shift.brenham@lonestarhospitality.com' },
+];
+
+function fmtCurrency(val: number | undefined | null): string {
+  const n = Number(val || 0);
+  return n.toLocaleString('en-US', { style: 'currency', currency: 'USD' });
+}
+
+function fmtPct(val: number | undefined | null): string {
+  const n = Number(val || 0);
+  return `${n.toFixed(2)}%`;
+}
+
+export default function PortalPage() {
+  const router = useRouter();
+  const [user, setUser] = useState<any>(null);
+  const [activeTab, setActiveTab] = useState<TabKey>('DASHBOARD');
+  const [lang, setLang] = useState<'EN' | 'ES'>('EN'); // NFR-U2: Spanish option for store screens
+  const [toast, setToast] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  // Master data
+  const [stores, setStores] = useState<any[]>([]);
+  const [entities, setEntities] = useState<any[]>([]);
+  const [weeks, setWeeks] = useState<any[]>([]);
+  const [paidOutNatures, setPaidOutNatures] = useState<any[]>([]);
+  const [paidInNatures, setPaidInNatures] = useState<any[]>([]);
+
+  // Selection state
+  const [selectedStoreId, setSelectedStoreId] = useState<string>('');
+  const [selectedWeekId, setSelectedWeekId] = useState<string>('');
+
+  // Tab 1: Portfolio Dashboard state
+  const [dashboardData, setDashboardData] = useState<any>(null);
+
+  // Tab 2: Weekly Recap state
+  const [recap, setRecap] = useState<any>(null);
+  const [recapInputs, setRecapInputs] = useState({
+    netSale: '0',
+    laborSystem: '0',
+    mclaneTotal: '0',
+    mclaneFood: '0',
+    produce: '0',
+    notes: '',
+  });
+  const [reopenReason, setReopenReason] = useState('');
+  const [showReopenModal, setShowReopenModal] = useState(false);
+
+  // Paid-Out Form
+  const [poDate, setPoDate] = useState('');
+  const [poAmount, setPoAmount] = useState('');
+  const [poNatureId, setPoNatureId] = useState('');
+  const [poDesc, setPoDesc] = useState('');
+  const [poEmployee, setPoEmployee] = useState('');
+  const [poReceipt, setPoReceipt] = useState('');
+  const [poFilterType, setPoFilterType] = useState('ALL');
+
+  // Legacy Paid-Out Import Modal (FR-1.27)
+  const [showLegacyModal, setShowLegacyModal] = useState(false);
+  const [legacyText, setLegacyText] = useState(
+    '2026-10-30 | 75.00 | Lawn care mowing | Frontage grass trim\n2026-10-31 | 120.00 | Advance pay | Advance for Maria G.\n2026-11-01 | 48.25 | HEB Food grocery | Lemons and sour cream',
+  );
+
+  // Paid-In Form
+  const [piDate, setPiDate] = useState('');
+  const [piAmount, setPiAmount] = useState('');
+  const [piNatureId, setPiNatureId] = useState('');
+  const [piDesc, setPiDesc] = useState('');
+  const [piNotes, setPiNotes] = useState('');
+
+  // Cash Deposit Form
+  const [cdDate, setCdDate] = useState('');
+  const [cdDue, setCdDue] = useState('');
+  const [cdMade, setCdMade] = useState('');
+  const [cdComment, setCdComment] = useState('');
+
+  // Tab 3: 52-Week Summary & Monthly View
+  const [summarySubView, setSummarySubView] = useState<'WEEKLY_52' | 'MONTHLY'>('WEEKLY_52');
+  const [yearlySummary, setYearlySummary] = useState<any[]>([]);
+  const [selectedMonth, setSelectedMonth] = useState<number>(11);
+  const [monthlyData, setMonthlyData] = useState<any>(null);
+
+  // Tab 4: Expenses (FR-1.23, FR-1.24)
+  const [expenses, setExpenses] = useState<any[]>([]);
+  const [expVendor, setExpVendor] = useState('');
+  const [expCategory, setExpCategory] = useState('Supplies and Maintenance');
+  const [expDesc, setExpDesc] = useState('');
+  const [expAmount, setExpAmount] = useState('');
+  const [expInvoice, setExpInvoice] = useState('');
+  const [expReceipt, setExpReceipt] = useState('');
+  const [payModalExpId, setPayModalExpId] = useState<string | null>(null);
+  const [payMethod, setPayMethod] = useState('ACH Bank Transfer');
+  const [payRef, setPayRef] = useState('');
+  const [bookModalExpId, setBookModalExpId] = useState<string | null>(null);
+  const [bookGlCode, setBookGlCode] = useState('6120 - Repairs & Maintenance');
+
+  // Tab 5: Memos (FR-1.25)
+  const [memos, setMemos] = useState<any[]>([]);
+  const [memoTitle, setMemoTitle] = useState('');
+  const [memoBody, setMemoBody] = useState('');
+  const [memoPriority, setMemoPriority] = useState('IMPORTANT');
+  const [memoAllStores, setMemoAllStores] = useState(true);
+  const [memoStoreIds, setMemoStoreIds] = useState<string[]>([]);
+  const [ackNotes, setAckNotes] = useState<Record<string, string>>({});
+
+  // Tab 6: Admin, Master Data, Signups, Audit Logs
+  const [allUsers, setAllUsers] = useState<any[]>([]);
+  const [signupRequests, setSignupRequests] = useState<any[]>([]);
+  const [auditLogs, setAuditLogs] = useState<any[]>([]);
+  const [assignUserId, setAssignUserId] = useState('');
+  const [assignStoreId, setAssignStoreId] = useState('');
+  const [assignRole, setAssignRole] = useState('GM');
+  const [assignStartOn, setAssignStartOn] = useState('');
+  const [assignEndOn, setAssignEndOn] = useState('');
+
+  function showMessage(type: 'ok' | 'err', text: string) {
+    setToast({ type, text });
+    setTimeout(() => setToast(null), 5000);
+  }
+
+  useEffect(() => {
+    if (!getToken()) {
+      router.push('/');
+      return;
+    }
+    loadInitialBootstrap();
+  }, []);
+
+  async function loadInitialBootstrap() {
+    try {
+      const [me, storesList, entitiesList, weeksList, natures] = await Promise.all([
+        apiFetch('/auth/me'),
+        apiFetch('/master/stores'),
+        apiFetch('/master/entities'),
+        apiFetch('/master/weeks?year=2026'),
+        apiFetch('/master/natures'),
+      ]);
+      setUser(me);
+      setStores(storesList);
+      setEntities(entitiesList);
+      setWeeks(weeksList);
+      setPaidOutNatures(natures.paidOutNatures || []);
+      setPaidInNatures(natures.paidInNatures || []);
+
+      if (natures.paidOutNatures?.length > 0) {
+        setPoNatureId(natures.paidOutNatures[0].id);
+      }
+      if (natures.paidInNatures?.length > 0) {
+        setPiNatureId(natures.paidInNatures[0].id);
+      }
+
+      const defaultStore = storesList[0]?.id || '';
+      setSelectedStoreId(defaultStore);
+
+      const week45 = weeksList.find((w: any) => w.weekNo === 45) || weeksList[0];
+      if (week45) {
+        setSelectedWeekId(week45.id);
+        const defaultDate = new Date(new Date(week45.startsAt).getTime() + 24 * 60 * 60 * 1000)
+          .toISOString()
+          .slice(0, 10);
+        setPoDate(defaultDate);
+        setPiDate(defaultDate);
+        setCdDate(defaultDate);
+      }
+    } catch (err: any) {
+      showMessage('err', err.message || 'Failed to load portal data');
+    }
+  }
+
+  // Reload active tab data when store/week/tab changes
+  useEffect(() => {
+    if (!selectedWeekId || !user) return;
+    if (activeTab === 'DASHBOARD') {
+      loadDashboard(selectedWeekId);
+    }
+  }, [activeTab, selectedWeekId, user]);
+
+  useEffect(() => {
+    if (!selectedStoreId || !selectedWeekId || !user) return;
+    if (activeTab === 'RECAP') {
+      loadRecap(selectedStoreId, selectedWeekId);
+    }
+  }, [activeTab, selectedStoreId, selectedWeekId, user]);
+
+  useEffect(() => {
+    if (!selectedStoreId || !user) return;
+    if (activeTab === 'SUMMARY') {
+      if (summarySubView === 'WEEKLY_52') {
+        loadYearlySummary(selectedStoreId);
+      } else {
+        loadMonthlyView(selectedStoreId, selectedMonth);
+      }
+    }
+  }, [activeTab, selectedStoreId, summarySubView, selectedMonth, user]);
+
+  useEffect(() => {
+    if (!user) return;
+    if (activeTab === 'EXPENSES') {
+      loadExpenses();
+    } else if (activeTab === 'MEMOS') {
+      loadMemos();
+    } else if (activeTab === 'ADMIN') {
+      loadAdminData();
+    }
+  }, [activeTab, selectedStoreId, user]);
+
+  async function quickSwitchUser(email: string) {
+    try {
+      const res = await apiFetch('/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({ email, password: 'Dennys2026!', mfaCode: '123456' }),
+      });
+      setToken(res.accessToken);
+      localStorage.setItem('dennys_ops_user', JSON.stringify(res.user));
+      await loadInitialBootstrap();
+      showMessage('ok', `Switched active session to ${res.user.name} (${res.user.primaryRole})`);
+    } catch (err: any) {
+      showMessage('err', err.message);
+    }
+  }
+
+  async function loadDashboard(weekId: string) {
+    try {
+      const data = await apiFetch(`/recaps/dashboard?weekId=${weekId}`);
+      setDashboardData(data);
+    } catch (err: any) {
+      showMessage('err', err.message);
+    }
+  }
+
+  async function loadRecap(storeId: string, weekId: string) {
+    try {
+      const data = await apiFetch(`/recaps/store/${storeId}/week/${weekId}`);
+      setRecap(data);
+      setRecapInputs({
+        netSale: String(data.netSale ?? 0),
+        laborSystem: String(data.laborSystem ?? 0),
+        mclaneTotal: String(data.mclaneTotal ?? 0),
+        mclaneFood: String(data.mclaneFood ?? 0),
+        produce: String(data.produce ?? 0),
+        notes: data.notes || '',
+      });
+      if (data.week?.startsAt) {
+        const d = new Date(new Date(data.week.startsAt).getTime() + 24 * 60 * 60 * 1000)
+          .toISOString()
+          .slice(0, 10);
+        setPoDate(d);
+        setPiDate(d);
+        setCdDate(d);
+      }
+    } catch (err: any) {
+      showMessage('err', err.message);
+    }
+  }
+
+  async function handleSaveRecapInputs(e: React.FormEvent) {
+    e.preventDefault();
+    try {
+      const updated = await apiFetch(
+        `/recaps/store/${selectedStoreId}/week/${selectedWeekId}/inputs`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({
+            netSale: Number(recapInputs.netSale),
+            laborSystem: Number(recapInputs.laborSystem),
+            mclaneTotal: Number(recapInputs.mclaneTotal),
+            mclaneFood: Number(recapInputs.mclaneFood),
+            produce: Number(recapInputs.produce),
+            notes: recapInputs.notes,
+          }),
+        },
+      );
+      setRecap(updated);
+      showMessage('ok', 'Weekly Recap inputs saved and totals recalculated to the cent.');
+    } catch (err: any) {
+      showMessage('err', err.message);
+    }
+  }
+
+  async function handleAddPaidOut(e: React.FormEvent) {
+    e.preventDefault();
+    try {
+      const updated = await apiFetch(
+        `/recaps/store/${selectedStoreId}/week/${selectedWeekId}/paid-outs`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            date: poDate,
+            amount: Number(poAmount),
+            natureId: poNatureId,
+            description: poDesc,
+            employeeName: poEmployee || undefined,
+            receiptFileName: poReceipt || undefined,
+          }),
+        },
+      );
+      setRecap(updated);
+      setPoAmount('');
+      setPoDesc('');
+      setPoEmployee('');
+      setPoReceipt('');
+      showMessage('ok', 'Paid Out logged and routed through approval rules.');
+    } catch (err: any) {
+      showMessage('err', err.message);
+    }
+  }
+
+  async function handleDecidePaidOut(id: string, decision: 'APPROVED' | 'REJECTED') {
+    try {
+      const updated = await apiFetch(`/recaps/paid-outs/${id}/decide`, {
+        method: 'POST',
+        body: JSON.stringify({ decision }),
+      });
+      setRecap(updated);
+      showMessage('ok', `Paid-out marked as ${decision}.`);
+    } catch (err: any) {
+      showMessage('err', err.message);
+    }
+  }
+
+  async function handleDeletePaidOut(id: string) {
+    try {
+      const updated = await apiFetch(`/recaps/paid-outs/${id}`, { method: 'DELETE' });
+      setRecap(updated);
+      showMessage('ok', 'Paid-out entry removed.');
+    } catch (err: any) {
+      showMessage('err', err.message);
+    }
+  }
+
+  async function handleImportLegacyPaidOuts() {
+    try {
+      const lines = legacyText
+        .split('\n')
+        .map((l) => l.trim())
+        .filter(Boolean);
+      const rows = lines.map((line) => {
+        const [date, amount, rawReason, description] = line.split('|').map((s) => s?.trim() || '');
+        return {
+          date: date || poDate,
+          amount: Number(amount || 0),
+          rawReason: rawReason || 'Other',
+          description: description || rawReason || 'Imported Legacy Entry',
+          entryType: 'LEGACY_IMPORT',
+        };
+      });
+      const res = await apiFetch(
+        `/recaps/store/${selectedStoreId}/week/${selectedWeekId}/import-legacy-paid-outs`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ rows }),
+        },
+      );
+      setRecap(res.recap);
+      setShowLegacyModal(false);
+      showMessage('ok', `Imported and mapped ${res.importedCount} legacy paid-out records (FR-1.27).`);
+    } catch (err: any) {
+      showMessage('err', err.message);
+    }
+  }
+
+  async function handleAddPaidIn(e: React.FormEvent) {
+    e.preventDefault();
+    try {
+      const updated = await apiFetch(
+        `/recaps/store/${selectedStoreId}/week/${selectedWeekId}/paid-ins`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            date: piDate,
+            amount: Number(piAmount),
+            natureId: piNatureId,
+            description: piDesc,
+            notes: piNotes || undefined,
+          }),
+        },
+      );
+      setRecap(updated);
+      setPiAmount('');
+      setPiDesc('');
+      setPiNotes('');
+      showMessage('ok', 'Paid In logged and food cost credits updated.');
+    } catch (err: any) {
+      showMessage('err', err.message);
+    }
+  }
+
+  async function handleDeletePaidIn(id: string) {
+    try {
+      const updated = await apiFetch(`/recaps/paid-ins/${id}`, { method: 'DELETE' });
+      setRecap(updated);
+      showMessage('ok', 'Paid-in removed.');
+    } catch (err: any) {
+      showMessage('err', err.message);
+    }
+  }
+
+  async function handleAddCashDeposit(e: React.FormEvent) {
+    e.preventDefault();
+    try {
+      const updated = await apiFetch(
+        `/recaps/store/${selectedStoreId}/week/${selectedWeekId}/deposits`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            date: cdDate,
+            depositDue: Number(cdDue),
+            depositMade: Number(cdMade),
+            comment: cdComment || undefined,
+          }),
+        },
+      );
+      setRecap(updated);
+      setCdDue('');
+      setCdMade('');
+      setCdComment('');
+      showMessage('ok', 'Daily cash deposit logged.');
+    } catch (err: any) {
+      showMessage('err', err.message);
+    }
+  }
+
+  async function handleDeleteDeposit(id: string) {
+    try {
+      const updated = await apiFetch(`/recaps/deposits/${id}`, { method: 'DELETE' });
+      setRecap(updated);
+      showMessage('ok', 'Deposit entry removed.');
+    } catch (err: any) {
+      showMessage('err', err.message);
+    }
+  }
+
+  async function handleStatusTransition(
+    action: 'SUBMIT' | 'REVIEW' | 'LOCK' | 'REOPEN',
+    reason?: string,
+  ) {
+    try {
+      const updated = await apiFetch(
+        `/recaps/store/${selectedStoreId}/week/${selectedWeekId}/status`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ action, reason }),
+        },
+      );
+      setRecap(updated);
+      setShowReopenModal(false);
+      setReopenReason('');
+      showMessage('ok', `Week status updated via ${action} (FR-1.12).`);
+    } catch (err: any) {
+      showMessage('err', err.message);
+    }
+  }
+
+  // FR-1.17: Export current Weekly Recap to CSV/Excel layout
+  function handleExportCsv() {
+    if (!recap) return;
+    const c = recap.computed;
+    const lines = [
+      ['Denny\'s Weekly Restaurant Report', recap.store?.name, recap.week?.label],
+      ['Status', recap.status],
+      [],
+      ['Metric', 'Amount / %'],
+      ['Net Sale', c.netSale],
+      ['Weekly Labor $ (System)', c.laborSystem],
+      ['Cash Paid Labor', c.cashPaidLabor],
+      ['Total Labor $', c.totalLabor],
+      ['Labor %', `${c.laborPct}%`],
+      ['McLane Total Order', c.mclaneTotal],
+      ['McLane Food', c.mclaneFood],
+      ['McLane Non-Food', c.mclaneNonFood],
+      ['Produce Order', c.produce],
+      ['Cash Paid Out (Food)', c.cashPaidOutFood],
+      ['Less McLane Paid In', c.lessMclanePaidIn],
+      ['Total Weekly Food Cost', c.totalFoodCost],
+      ['Food Cost %', `${c.foodPct}%`],
+      ['Non-Food %', `${c.nonFoodPct}%`],
+      ['Total Food + Non-Food %', `${c.totalFoodAndNonFoodPct}%`],
+      ['Total Operating Cost', c.totalOperatingCost],
+      ['Operating Cost % of Net Sale', `${c.operatingCostPct}%`],
+      [],
+      ['PAID OUTS LOG'],
+      ['Date', 'Nature', 'Description', 'Employee', 'Amount', 'Approval Status'],
+      ...(recap.paidOuts || []).map((p: any) => [
+        p.date?.slice(0, 10),
+        p.nature?.name,
+        `"${(p.description || '').replace(/"/g, '""')}"`,
+        p.employeeName || '',
+        p.amount,
+        p.approvalStatus,
+      ]),
+    ];
+    const csv = lines.map((r) => r.join(',')).join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Weekly_Restaurant_Report_${recap.store?.storeNo}_W${recap.week?.weekNo}.csv`;
+    a.click();
+  }
+
+  async function loadYearlySummary(storeId: string) {
+    try {
+      const data = await apiFetch(`/recaps/store/${storeId}/summary?year=2026`);
+      setYearlySummary(data);
+    } catch (err: any) {
+      showMessage('err', err.message);
+    }
+  }
+
+  async function loadMonthlyView(storeId: string, month: number) {
+    try {
+      const data = await apiFetch(`/recaps/store/${storeId}/monthly?year=2026&month=${month}`);
+      setMonthlyData(data);
+    } catch (err: any) {
+      showMessage('err', err.message);
+    }
+  }
+
+  async function loadExpenses() {
+    try {
+      const data = await apiFetch('/expenses');
+      setExpenses(data);
+    } catch (err: any) {
+      showMessage('err', err.message);
+    }
+  }
+
+  async function handleCreateExpense(e: React.FormEvent) {
+    e.preventDefault();
+    try {
+      await apiFetch('/expenses', {
+        method: 'POST',
+        body: JSON.stringify({
+          storeId: selectedStoreId,
+          vendor: expVendor,
+          category: expCategory,
+          description: expDesc,
+          amount: Number(expAmount),
+          invoiceNumber: expInvoice || undefined,
+          receiptFileName: expReceipt || undefined,
+        }),
+      });
+      setExpVendor('');
+      setExpDesc('');
+      setExpAmount('');
+      setExpInvoice('');
+      setExpReceipt('');
+      await loadExpenses();
+      showMessage('ok', 'Expense request submitted and routed per FR-1.11 & FR-1.24.');
+    } catch (err: any) {
+      showMessage('err', err.message);
+    }
+  }
+
+  async function handleDecideExpense(id: string, decision: 'APPROVED' | 'REJECTED') {
+    try {
+      await apiFetch(`/expenses/${id}/decide`, {
+        method: 'POST',
+        body: JSON.stringify({ decision }),
+      });
+      await loadExpenses();
+      showMessage('ok', `Expense request ${decision}.`);
+    } catch (err: any) {
+      showMessage('err', err.message);
+    }
+  }
+
+  async function handlePayExpense(e: React.FormEvent) {
+    e.preventDefault();
+    if (!payModalExpId) return;
+    try {
+      await apiFetch(`/expenses/${payModalExpId}/pay`, {
+        method: 'POST',
+        body: JSON.stringify({ paymentMethod: payMethod, paymentRef: payRef }),
+      });
+      setPayModalExpId(null);
+      setPayRef('');
+      await loadExpenses();
+      showMessage('ok', 'Payment recorded by Accountant (Status -> PAID).');
+    } catch (err: any) {
+      showMessage('err', err.message);
+    }
+  }
+
+  async function handleBookExpense(e: React.FormEvent) {
+    e.preventDefault();
+    if (!bookModalExpId) return;
+    try {
+      await apiFetch(`/expenses/${bookModalExpId}/book`, {
+        method: 'POST',
+        body: JSON.stringify({ glCode: bookGlCode }),
+      });
+      setBookModalExpId(null);
+      await loadExpenses();
+      showMessage('ok', 'Expense booked to General Ledger (Status -> BOOKED).');
+    } catch (err: any) {
+      showMessage('err', err.message);
+    }
+  }
+
+  async function loadMemos() {
+    try {
+      const data = await apiFetch('/memos');
+      setMemos(data);
+    } catch (err: any) {
+      showMessage('err', err.message);
+    }
+  }
+
+  async function handleCreateMemo(e: React.FormEvent) {
+    e.preventDefault();
+    try {
+      await apiFetch('/memos', {
+        method: 'POST',
+        body: JSON.stringify({
+          title: memoTitle,
+          body: memoBody,
+          priority: memoPriority,
+          targetAllStores: memoAllStores,
+          storeIds: memoStoreIds,
+        }),
+      });
+      setMemoTitle('');
+      setMemoBody('');
+      await loadMemos();
+      showMessage('ok', 'Staff memo published to stores (FR-1.25).');
+    } catch (err: any) {
+      showMessage('err', err.message);
+    }
+  }
+
+  async function handleAckMemo(memoId: string) {
+    try {
+      await apiFetch(`/memos/${memoId}/acknowledge`, {
+        method: 'POST',
+        body: JSON.stringify({
+          storeId: selectedStoreId || undefined,
+          ackNote: ackNotes[memoId] || 'Read, acknowledged, and posted for crew.',
+        }),
+      });
+      await loadMemos();
+      showMessage('ok', 'Memo acknowledgment recorded.');
+    } catch (err: any) {
+      showMessage('err', err.message);
+    }
+  }
+
+  async function loadAdminData() {
+    try {
+      const [usersList, signupsList, logsList] = await Promise.all([
+        apiFetch('/auth/users'),
+        apiFetch('/auth/signup-requests'),
+        apiFetch('/master/audit-logs?limit=60'),
+      ]);
+      setAllUsers(usersList);
+      setSignupRequests(signupsList);
+      setAuditLogs(logsList);
+      if (usersList.length > 0 && !assignUserId) setAssignUserId(usersList[0].id);
+      if (stores.length > 0 && !assignStoreId) setAssignStoreId(stores[0].id);
+    } catch (err: any) {
+      showMessage('err', err.message);
+    }
+  }
+
+  async function handleDecideSignup(reqItem: any, approve: boolean) {
+    try {
+      const targetStore = stores.find((s) => s.storeNo === reqItem.requestedStoreNo) || stores[0];
+      await apiFetch(`/auth/signup-requests/${reqItem.id}/decide`, {
+        method: 'POST',
+        body: JSON.stringify({
+          approve,
+          role: reqItem.requestedRole,
+          storeIds: targetStore ? [targetStore.id] : [],
+          homeStoreId: targetStore?.id,
+        }),
+      });
+      await loadAdminData();
+      showMessage('ok', approve ? 'Sign-up request approved and store assigned!' : 'Sign-up request rejected.');
+    } catch (err: any) {
+      showMessage('err', err.message);
+    }
+  }
+
+  async function handleAssignStoreRole(e: React.FormEvent) {
+    e.preventDefault();
+    try {
+      await apiFetch('/auth/store-assignments', {
+        method: 'POST',
+        body: JSON.stringify({
+          userId: assignUserId,
+          storeId: assignStoreId,
+          role: assignRole,
+          startOn: assignStartOn || undefined,
+          endOn: assignEndOn || undefined,
+        }),
+      });
+      await loadAdminData();
+      showMessage('ok', 'Store role assignment saved (supports Dual-Store GM & MUM coverage).');
+    } catch (err: any) {
+      showMessage('err', err.message);
+    }
+  }
+
+  async function handleSetDelegate(userId: string, delegateId: string) {
+    try {
+      await apiFetch(`/auth/users/${userId}/delegate`, {
+        method: 'PATCH',
+        body: JSON.stringify({ delegateId: delegateId || null }),
+      });
+      await loadAdminData();
+      showMessage('ok', 'Out-of-office approval delegate updated (FR-1.24).');
+    } catch (err: any) {
+      showMessage('err', err.message);
+    }
+  }
+
+  const selectedNatureObj = paidOutNatures.find((n) => n.id === poNatureId);
+  const filteredPaidOuts = (recap?.paidOuts || []).filter((p: any) =>
+    poFilterType === 'ALL' ? true : p.entryType === poFilterType,
+  );
+
+  return (
+    <div className="min-h-screen flex flex-col bg-slate-100 text-slate-900">
+      {/* Top Portal Header */}
+      <header className="no-print sticky top-0 z-30 bg-slate-900 text-white border-b border-slate-800 shadow">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <button
+              onClick={() => router.push('/')}
+              className="w-9 h-9 rounded-lg bg-amber-400 text-red-700 font-black flex items-center justify-center text-base shadow"
+              title="Back to LoneStarHospitality.com Public Site"
+            >
+              LH
+            </button>
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="font-bold text-base">Denny&apos;s Operations Portal</span>
+                <span className="text-[11px] px-2 py-0.5 rounded bg-amber-400/20 text-amber-300 border border-amber-400/30 font-semibold">
+                  Phases 1–5 Complete · SRS v1.1
+                </span>
+              </div>
+              {user && (
+                <div className="text-xs text-slate-400">
+                  Signed in as <strong className="text-white">{user.name}</strong> ({user.email}) ·
+                  Role: <strong className="text-amber-300">{user.primaryRole}</strong>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Store & Week Global Selectors + Role Switcher + EN/ES Toggle */}
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Quick Role Switcher for Demo / Testing */}
+            <select
+              value={user?.email || ''}
+              onChange={(e) => quickSwitchUser(e.target.value)}
+              className="text-xs bg-slate-800 text-amber-300 border border-slate-700 rounded-lg px-2.5 py-1.5 font-semibold"
+              title="Switch Active Role to Test RBAC & Approval Limits"
+            >
+              {QUICK_SWITCH_USERS.map((u) => (
+                <option key={u.email} value={u.email}>
+                  Switch Role: {u.label}
+                </option>
+              ))}
+            </select>
+
+            {/* Store Selector */}
+            <select
+              value={selectedStoreId}
+              onChange={(e) => setSelectedStoreId(e.target.value)}
+              className="text-xs bg-slate-800 text-white border border-slate-700 rounded-lg px-2.5 py-1.5 font-semibold"
+            >
+              {stores.map((s) => (
+                <option key={s.id} value={s.id}>
+                  #{s.storeNo} - {s.city}, {s.state} ({s.entity?.adpCompanyCode})
+                </option>
+              ))}
+            </select>
+
+            {/* Denny's Week Selector (FR-1.04) */}
+            <select
+              value={selectedWeekId}
+              onChange={(e) => setSelectedWeekId(e.target.value)}
+              className="text-xs bg-slate-800 text-white border border-slate-700 rounded-lg px-2.5 py-1.5"
+            >
+              {weeks.map((w) => (
+                <option key={w.id} value={w.id}>
+                  {w.label}
+                </option>
+              ))}
+            </select>
+
+            {/* NFR-U2: English / Spanish Toggle */}
+            <button
+              onClick={() => setLang(lang === 'EN' ? 'ES' : 'EN')}
+              className="text-xs px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 flex items-center gap-1 font-semibold"
+              title="Toggle English / Spanish (NFR-U2)"
+            >
+              <Globe className="w-3.5 h-3.5 text-amber-400" /> {lang}
+            </button>
+
+            <button
+              onClick={() => {
+                clearToken();
+                router.push('/');
+              }}
+              className="text-xs px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-white font-semibold flex items-center gap-1"
+            >
+              <LogOut className="w-3.5 h-3.5" /> Exit
+            </button>
+          </div>
+        </div>
+
+        {/* Navigation Tabs */}
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex overflow-x-auto border-t border-slate-800 bg-slate-900/95">
+          {[
+            {
+              key: 'DASHBOARD' as TabKey,
+              label: lang === 'ES' ? '1. Panel Multi-Tienda' : '1. Portfolio Dashboard',
+              icon: LayoutDashboard,
+            },
+            {
+              key: 'RECAP' as TabKey,
+              label: lang === 'ES' ? '2. Reporte Semanal' : '2. Weekly Recap Workbook',
+              icon: FileSpreadsheet,
+            },
+            {
+              key: 'INVENTORY' as TabKey,
+              label:
+                lang === 'ES'
+                  ? '3. Inventario y Costo de Alimentos (Fase 2)'
+                  : '3. Inventory & Food Cost (Phase 2)',
+              icon: Package,
+            },
+            {
+              key: 'PAYROLL' as TabKey,
+              label:
+                lang === 'ES'
+                  ? '4. Nómina, Propinas y RRHH (Fase 3)'
+                  : '4. Payroll, Tip Audit & HR (Phase 3)',
+              icon: Users,
+            },
+            {
+              key: 'FINANCIALS' as TabKey,
+              label:
+                lang === 'ES'
+                  ? '5. Ventas DSR, 3PD, DFO y P&L (Fase 4)'
+                  : '5. DSR, 3PD, DFO & Entity P&L (Phase 4)',
+              icon: Landmark,
+            },
+            {
+              key: 'PERFORMANCE' as TabKey,
+              label:
+                lang === 'ES'
+                  ? '6. KPIs, Auditorías, Equipos y M&A (Fase 5)'
+                  : '6. Brand KPIs, Facilities & Growth (Phase 5)',
+              icon: Award,
+            },
+            {
+              key: 'SUMMARY' as TabKey,
+              label: lang === 'ES' ? '7. Resumen 52 Semanas / Mes' : '7. 52-Week & Monthly View',
+              icon: CalendarRange,
+            },
+            {
+              key: 'EXPENSES' as TabKey,
+              label: lang === 'ES' ? '8. Solicitudes de Gastos' : '8. Expense Approvals',
+              icon: Receipt,
+            },
+            {
+              key: 'MEMOS' as TabKey,
+              label: lang === 'ES' ? '9. Memorandos de Personal' : '9. Staff Memos',
+              icon: Megaphone,
+            },
+            {
+              key: 'ADMIN' as TabKey,
+              label: lang === 'ES' ? '10. Tiendas, Usuarios y Auditoría' : '10. Stores, Users & Audit',
+              icon: Settings,
+            },
+          ].map((tab) => {
+            const Icon = tab.icon;
+            const active = activeTab === tab.key;
+            return (
+              <button
+                key={tab.key}
+                onClick={() => setActiveTab(tab.key)}
+                className={`px-4 py-3 text-xs font-bold flex items-center gap-2 border-b-2 whitespace-nowrap transition ${
+                  active
+                    ? 'border-amber-400 text-amber-400 bg-slate-800/60'
+                    : 'border-transparent text-slate-400 hover:text-white hover:bg-slate-800/30'
+                }`}
+              >
+                <Icon className="w-4 h-4" />
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+      </header>
+
+      {/* Toast Notification */}
+      {toast && (
+        <div className="fixed bottom-5 right-5 z-50 max-w-md">
+          <div
+            className={`px-4 py-3 rounded-xl shadow-xl border text-xs font-semibold flex items-center gap-2 ${
+              toast.type === 'ok'
+                ? 'bg-emerald-900 text-white border-emerald-700'
+                : 'bg-red-900 text-white border-red-700'
+            }`}
+          >
+            {toast.type === 'ok' ? (
+              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+            ) : (
+              <AlertTriangle className="w-4 h-4 text-amber-300 shrink-0" />
+            )}
+            <span>{toast.text}</span>
+          </div>
+        </div>
+      )}
+
+      {/* Main Content Container */}
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+        {/* ================================================================= */}
+        {/* TAB 1: PORTFOLIO DASHBOARD (FR-1.15 & FR-1.18)                    */}
+        {/* ================================================================= */}
+        {activeTab === 'DASHBOARD' && dashboardData && (
+          <div className="space-y-6">
+            {/* Reminder Banner (FR-1.18) */}
+            {dashboardData.portfolioTotals.openStoresCount > 0 && (
+              <div className="p-4 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-start gap-3">
+                  <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+                  <div className="text-xs">
+                    <strong className="font-bold">
+                      Weekly Submission Reminder (FR-1.18):
+                    </strong>{' '}
+                    {dashboardData.portfolioTotals.openStoresCount} store(s) are still in{' '}
+                    <span className="underline font-bold">DRAFT</span> status for{' '}
+                    {dashboardData.week?.label}. Friday morning GM reminders and Monday Director of
+                    Operations escalations are active.
+                  </div>
+                </div>
+                <span className="text-[11px] font-bold px-2.5 py-1 rounded bg-amber-200 text-amber-950 whitespace-nowrap">
+                  {dashboardData.portfolioTotals.pendingApprovalsCount} Paid-Out Approval(s) Pending
+                </span>
+              </div>
+            )}
+
+            {/* Portfolio Rollup KPI Cards */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+                <div className="text-xs text-slate-500 font-semibold">Portfolio Net Sales</div>
+                <div className="text-2xl font-black text-slate-900 mt-1">
+                  {fmtCurrency(dashboardData.portfolioTotals.netSale)}
+                </div>
+                <div className="text-[11px] text-slate-400 mt-1">{dashboardData.week?.label}</div>
+              </div>
+              <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+                <div className="text-xs text-slate-500 font-semibold">
+                  Portfolio Total Labor (System + Cash)
+                </div>
+                <div className="text-2xl font-black text-slate-900 mt-1">
+                  {fmtCurrency(dashboardData.portfolioTotals.totalLabor)}
+                </div>
+                <div className="text-xs font-bold text-slate-600 mt-1">
+                  Labor %: {fmtPct(dashboardData.portfolioTotals.laborPct)}
+                </div>
+              </div>
+              <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+                <div className="text-xs text-slate-500 font-semibold">
+                  Portfolio Weekly Food Cost
+                </div>
+                <div className="text-2xl font-black text-slate-900 mt-1">
+                  {fmtCurrency(dashboardData.portfolioTotals.totalFoodCost)}
+                </div>
+                <div className="text-xs font-bold text-slate-600 mt-1">
+                  Food Cost %: {fmtPct(dashboardData.portfolioTotals.foodPct)}
+                </div>
+              </div>
+              <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+                <div className="text-xs text-slate-500 font-semibold">
+                  Total Operating Cost &amp; %
+                </div>
+                <div className="text-2xl font-black text-slate-900 mt-1">
+                  {fmtCurrency(dashboardData.portfolioTotals.totalOperatingCost)}
+                </div>
+                <div className="text-xs font-bold text-slate-600 mt-1">
+                  Op Cost %: {fmtPct(dashboardData.portfolioTotals.operatingCostPct)}
+                </div>
+              </div>
+            </div>
+
+            {/* Side-by-Side Store Comparison Table (FR-1.15) */}
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+              <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+                <div>
+                  <h2 className="font-bold text-base text-slate-900">
+                    All Stores Side-by-Side Comparison (FR-1.15)
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    Flags automatically highlight stores exceeding Target Labor % or Target Food
+                    Cost %
+                  </p>
+                </div>
+                <button
+                  onClick={() => loadDashboard(selectedWeekId)}
+                  className="text-xs px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold flex items-center gap-1"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" /> Refresh
+                </button>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs text-left">
+                  <thead className="bg-slate-50 text-slate-600 uppercase border-b border-slate-200">
+                    <tr>
+                      <th className="py-3 px-4">Store / Entity</th>
+                      <th className="py-3 px-4">Status</th>
+                      <th className="py-3 px-4 text-right">Net Sale</th>
+                      <th className="py-3 px-4 text-right">Total Labor $</th>
+                      <th className="py-3 px-4 text-right">Labor % (Target)</th>
+                      <th className="py-3 px-4 text-right">Food Cost $</th>
+                      <th className="py-3 px-4 text-right">Food % (Target)</th>
+                      <th className="py-3 px-4 text-right">Paid Outs</th>
+                      <th className="py-3 px-4 text-right">Cash Over/(Short)</th>
+                      <th className="py-3 px-4 text-center">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200">
+                    {dashboardData.stores.map((row: any) => {
+                      const c = row.computed;
+                      return (
+                        <tr key={row.store.id} className="hover:bg-slate-50">
+                          <td className="py-3.5 px-4">
+                            <div className="font-bold text-slate-900">
+                              #{row.store.storeNo} - {row.store.city}, {row.store.state}
+                            </div>
+                            <div className="text-[11px] text-slate-500">
+                              {row.store.entity?.legalName} (ADP: {row.store.entity?.adpCompanyCode})
+                            </div>
+                          </td>
+                          <td className="py-3.5 px-4">
+                            <span
+                              className={`px-2 py-0.5 rounded font-bold text-[11px] ${
+                                row.status === 'LOCKED'
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : row.status === 'REVIEWED'
+                                    ? 'bg-blue-100 text-blue-800'
+                                    : row.status === 'SUBMITTED'
+                                      ? 'bg-amber-100 text-amber-800'
+                                      : 'bg-slate-200 text-slate-700'
+                              }`}
+                            >
+                              {row.status}
+                            </span>
+                            {row.pendingPaidOutApprovals > 0 && (
+                              <div className="text-[10px] text-red-600 font-semibold mt-1">
+                                {row.pendingPaidOutApprovals} pending approval
+                              </div>
+                            )}
+                          </td>
+                          <td className="py-3.5 px-4 text-right font-bold">
+                            {fmtCurrency(c.netSale)}
+                          </td>
+                          <td className="py-3.5 px-4 text-right">{fmtCurrency(c.totalLabor)}</td>
+                          <td className="py-3.5 px-4 text-right">
+                            <span
+                              className={`px-2 py-0.5 rounded font-bold ${
+                                row.flags.laborExceeded
+                                  ? 'bg-red-100 text-red-700 border border-red-300'
+                                  : 'bg-emerald-50 text-emerald-700'
+                              }`}
+                            >
+                              {fmtPct(c.laborPct)}
+                            </span>
+                            <div className="text-[10px] text-slate-400">
+                              Target: {row.store.targetLaborPct}%
+                            </div>
+                          </td>
+                          <td className="py-3.5 px-4 text-right">{fmtCurrency(c.totalFoodCost)}</td>
+                          <td className="py-3.5 px-4 text-right">
+                            <span
+                              className={`px-2 py-0.5 rounded font-bold ${
+                                row.flags.foodExceeded
+                                  ? 'bg-red-100 text-red-700 border border-red-300'
+                                  : 'bg-emerald-50 text-emerald-700'
+                              }`}
+                            >
+                              {fmtPct(c.foodPct)}
+                            </span>
+                            <div className="text-[10px] text-slate-400">
+                              Target: {row.store.targetFoodPct}%
+                            </div>
+                          </td>
+                          <td className="py-3.5 px-4 text-right">{fmtCurrency(c.totalPaidOuts)}</td>
+                          <td
+                            className={`py-3.5 px-4 text-right font-bold ${
+                              c.totalOverShort < 0 ? 'text-red-600' : 'text-slate-700'
+                            }`}
+                          >
+                            {fmtCurrency(c.totalOverShort)}
+                          </td>
+                          <td className="py-3.5 px-4 text-center">
+                            <button
+                              onClick={() => {
+                                setSelectedStoreId(row.store.id);
+                                setActiveTab('RECAP');
+                              }}
+                              className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs"
+                            >
+                              Open Recap
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ================================================================= */}
+        {/* TAB 2: WEEKLY RECAP WORKBOOK (FR-1.05 to FR-1.12, FR-1.27, NFR-U1) */}
+        {/* ================================================================= */}
+        {activeTab === 'RECAP' && recap && (
+          <div className="space-y-6">
+            {/* Recap Header & Status Workflow Bar (FR-1.12 & FR-1.17) */}
+            <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-lg font-extrabold text-slate-900">
+                    {recap.store?.name} ({recap.store?.entity?.legalName})
+                  </h2>
+                  <span
+                    className={`px-2.5 py-0.5 rounded-full text-xs font-bold ${
+                      recap.status === 'LOCKED'
+                        ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                        : recap.status === 'REVIEWED'
+                          ? 'bg-blue-100 text-blue-800 border border-blue-300'
+                          : recap.status === 'SUBMITTED'
+                            ? 'bg-amber-100 text-amber-800 border border-amber-300'
+                            : 'bg-slate-200 text-slate-800'
+                    }`}
+                  >
+                    Status: {recap.status}
+                  </span>
+                </div>
+                <p className="text-xs text-slate-500 mt-1">
+                  Denny&apos;s Week: <strong>{recap.week?.label}</strong> · Period{' '}
+                  {recap.week?.periodNo} · Month {recap.week?.month}
+                  {recap.reopenReason && (
+                    <span className="ml-2 text-amber-700 font-semibold">
+                      (Reopened reason: {recap.reopenReason})
+                    </span>
+                  )}
+                </p>
+              </div>
+
+              <div className="no-print flex flex-wrap items-center gap-2">
+                {recap.status !== 'LOCKED' && (
+                  <button
+                    onClick={() => handleStatusTransition('SUBMIT')}
+                    className="px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs shadow-sm"
+                  >
+                    Submit Week (GM)
+                  </button>
+                )}
+                {(user?.primaryRole === 'DIR_OPS' ||
+                  user?.primaryRole === 'OWNER' ||
+                  user?.primaryRole === 'MUM') &&
+                  recap.status !== 'LOCKED' && (
+                    <button
+                      onClick={() => handleStatusTransition('REVIEW')}
+                      className="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs shadow-sm"
+                    >
+                      Mark Reviewed (DirOps)
+                    </button>
+                  )}
+                {(user?.primaryRole === 'DIR_OPS' || user?.primaryRole === 'OWNER') &&
+                  recap.status !== 'LOCKED' && (
+                    <button
+                      onClick={() => handleStatusTransition('LOCK')}
+                      className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center gap-1 shadow-sm"
+                    >
+                      <Lock className="w-3.5 h-3.5" /> Lock Week
+                    </button>
+                  )}
+                {(user?.primaryRole === 'DIR_OPS' || user?.primaryRole === 'OWNER') &&
+                  recap.status === 'LOCKED' && (
+                    <button
+                      onClick={() => setShowReopenModal(true)}
+                      className="px-3.5 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-white font-bold text-xs flex items-center gap-1 shadow-sm"
+                    >
+                      <Unlock className="w-3.5 h-3.5" /> Reopen Locked Week
+                    </button>
+                  )}
+
+                <button
+                  onClick={handleExportCsv}
+                  className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold text-xs flex items-center gap-1 border border-slate-300"
+                >
+                  <Download className="w-3.5 h-3.5" /> Excel / CSV
+                </button>
+                <button
+                  onClick={() => window.print()}
+                  className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold text-xs flex items-center gap-1 border border-slate-300"
+                >
+                  <Printer className="w-3.5 h-3.5" /> Print / PDF
+                </button>
+              </div>
+            </div>
+
+            {/* Top Grid: Yellow-Cell Entry Inputs (FR-1.05 & NFR-U1) + Auto-Calculated Summary (FR-1.06) */}
+            <div className="grid lg:grid-cols-12 gap-6">
+              {/* Left: Editable Yellow-Cell Inputs (FR-1.05, NFR-U1) */}
+              <form
+                onSubmit={handleSaveRecapInputs}
+                className="lg:col-span-5 bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4"
+              >
+                <div className="border-b border-slate-100 pb-3">
+                  <h3 className="font-bold text-sm text-slate-900">
+                    {lang === 'ES'
+                      ? 'Entradas Semanales (Celdas Amarillas - FR-1.05)'
+                      : 'Weekly Recap Inputs (Yellow Entry Cells - FR-1.05)'}
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    {lang === 'ES'
+                      ? 'Ingrese las ventas netas, mano de obra en sistema y facturas de McLane/Produce.'
+                      : 'Enter weekly POS Net Sale, Xformity System Labor $, McLane Order, and Produce.'}
+                  </p>
+                </div>
+
+                <div className="space-y-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      {lang === 'ES' ? 'Venta Neta Semanal ($)' : 'Net Sale ($)'}
+                    </label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      disabled={recap.status === 'LOCKED'}
+                      value={recapInputs.netSale}
+                      onChange={(e) =>
+                        setRecapInputs({ ...recapInputs, netSale: e.target.value })
+                      }
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-amber-50 border-2 border-amber-300 focus:border-amber-500 font-bold text-base text-slate-900"
+                    />
+                    <span className="text-[11px] text-slate-500">
+                      Adjusted Net Sales from DSR for the Thursday 7am–Thursday 7am week.
+                    </span>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      {lang === 'ES'
+                        ? 'Mano de Obra en Sistema ($)'
+                        : 'Weekly Labor $ (In System)'}
+                    </label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      disabled={recap.status === 'LOCKED'}
+                      value={recapInputs.laborSystem}
+                      onChange={(e) =>
+                        setRecapInputs({ ...recapInputs, laborSystem: e.target.value })
+                      }
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-amber-50 border-2 border-amber-300 focus:border-amber-500 font-bold text-base text-slate-900"
+                    />
+                    <span className="text-[11px] text-slate-500">
+                      System payroll labor before adding Cash Paid Labor paid outs.
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        McLane Total Order ($)
+                      </label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        disabled={recap.status === 'LOCKED'}
+                        value={recapInputs.mclaneTotal}
+                        onChange={(e) =>
+                          setRecapInputs({ ...recapInputs, mclaneTotal: e.target.value })
+                        }
+                        className="w-full px-3 py-2.5 rounded-xl bg-amber-50 border-2 border-amber-300 focus:border-amber-500 font-bold text-sm text-slate-900"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        McLane Food ($)
+                      </label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        disabled={recap.status === 'LOCKED'}
+                        value={recapInputs.mclaneFood}
+                        onChange={(e) =>
+                          setRecapInputs({ ...recapInputs, mclaneFood: e.target.value })
+                        }
+                        className="w-full px-3 py-2.5 rounded-xl bg-amber-50 border-2 border-amber-300 focus:border-amber-500 font-bold text-sm text-slate-900"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      {lang === 'ES' ? 'Orden de Produce ($)' : 'Produce Order ($)'}
+                    </label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      disabled={recap.status === 'LOCKED'}
+                      value={recapInputs.produce}
+                      onChange={(e) =>
+                        setRecapInputs({ ...recapInputs, produce: e.target.value })
+                      }
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-amber-50 border-2 border-amber-300 focus:border-amber-500 font-bold text-base text-slate-900"
+                    />
+                    <span className="text-[11px] text-slate-500">
+                      Brothers Produce &amp; local produce invoices for the week.
+                    </span>
+                  </div>
+                </div>
+
+                {recap.status !== 'LOCKED' && (
+                  <button
+                    type="submit"
+                    className="w-full py-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs shadow transition"
+                  >
+                    {lang === 'ES'
+                      ? 'Guardar y Recalcular Semana'
+                      : 'Save Inputs & Recalculate Recap'}
+                  </button>
+                )}
+              </form>
+
+              {/* Right: Automatic Calculation Sheet (FR-1.06 & Section 13.3) */}
+              <div className="lg:col-span-7 bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+                <div className="border-b border-slate-100 pb-3 flex items-center justify-between">
+                  <div>
+                    <h3 className="font-bold text-sm text-slate-900">
+                      Automatic Weekly Recap Calculations (FR-1.06)
+                    </h3>
+                    <p className="text-xs text-slate-500">
+                      Weekly Food Cost = McLane Food + Produce + Cash Paid Out (Food) − McLane Paid
+                      In
+                    </p>
+                  </div>
+                  <span className="text-xs font-bold px-2.5 py-1 rounded bg-slate-100 text-slate-700">
+                    Exact to the Cent
+                  </span>
+                </div>
+
+                <div className="grid sm:grid-cols-2 gap-4 text-xs">
+                  {/* Labor Breakdown Box */}
+                  <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                    <div className="font-bold text-slate-800 uppercase text-[11px] tracking-wider">
+                      Labor Cost Breakdown
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-slate-600">System Weekly Labor $:</span>
+                      <span className="font-semibold">
+                        {fmtCurrency(recap.computed.laborSystem)}
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-slate-600">+ Cash Paid Labor (Paid Outs):</span>
+                      <span className="font-semibold text-amber-700">
+                        {fmtCurrency(recap.computed.cashPaidLabor)}
+                      </span>
+                    </div>
+                    <div className="border-t border-slate-200 pt-2 flex justify-between font-bold text-sm">
+                      <span>Total Labor $:</span>
+                      <span>{fmtCurrency(recap.computed.totalLabor)}</span>
+                    </div>
+                    <div className="flex justify-between font-bold">
+                      <span>Labor % of Net Sale:</span>
+                      <span
+                        className={
+                          recap.computed.laborPct > (recap.store?.targetLaborPct || 28)
+                            ? 'text-red-600'
+                            : 'text-emerald-700'
+                        }
+                      >
+                        {fmtPct(recap.computed.laborPct)} (Target: {recap.store?.targetLaborPct}%)
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Food & Non-Food Breakdown Box */}
+                  <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                    <div className="font-bold text-slate-800 uppercase text-[11px] tracking-wider">
+                      Food &amp; Non-Food Cost Breakdown
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-slate-600">McLane Food + Produce:</span>
+                      <span className="font-semibold">
+                        {fmtCurrency(recap.computed.mclaneFood + recap.computed.produce)}
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-slate-600">+ Cash Paid Out (Food):</span>
+                      <span className="font-semibold text-amber-700">
+                        {fmtCurrency(recap.computed.cashPaidOutFood)}
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-slate-600">− Less McLane Paid In:</span>
+                      <span className="font-semibold text-emerald-700">
+                        -{fmtCurrency(recap.computed.lessMclanePaidIn)}
+                      </span>
+                    </div>
+                    <div className="border-t border-slate-200 pt-2 flex justify-between font-bold text-sm">
+                      <span>Total Food Cost $:</span>
+                      <span>{fmtCurrency(recap.computed.totalFoodCost)}</span>
+                    </div>
+                    <div className="flex justify-between font-bold">
+                      <span>Food Cost %:</span>
+                      <span
+                        className={
+                          recap.computed.foodPct > (recap.store?.targetFoodPct || 27)
+                            ? 'text-red-600'
+                            : 'text-emerald-700'
+                        }
+                      >
+                        {fmtPct(recap.computed.foodPct)} (Target: {recap.store?.targetFoodPct}%)
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Bottom Operating Summary Banner */}
+                <div className="p-4 rounded-xl bg-slate-900 text-white grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs">
+                  <div>
+                    <div className="text-slate-400">McLane Non-Food</div>
+                    <div className="font-bold text-sm mt-0.5">
+                      {fmtCurrency(recap.computed.mclaneNonFood)} (
+                      {fmtPct(recap.computed.nonFoodPct)})
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-slate-400">Food + Non-Food %</div>
+                    <div className="font-bold text-sm mt-0.5 text-amber-300">
+                      {fmtPct(recap.computed.totalFoodAndNonFoodPct)}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-slate-400">Total Operating Cost</div>
+                    <div className="font-bold text-sm mt-0.5">
+                      {fmtCurrency(recap.computed.totalOperatingCost)}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-slate-400">Operating Cost %</div>
+                    <div className="font-bold text-sm mt-0.5 text-emerald-400">
+                      {fmtPct(recap.computed.operatingCostPct)}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* ============================================================= */}
+            {/* PAID OUTS LOG & APPROVAL WORKFLOW (FR-1.07, FR-1.08, FR-1.11)  */}
+            {/* ============================================================= */}
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 space-y-5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
+                <div>
+                  <h3 className="font-bold text-base text-slate-900">
+                    Paid Outs Log &amp; Approval Workflow (FR-1.07, FR-1.08, FR-1.11)
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Limits: GM up to $100 · Director of Operations $100.01–$1,000 · Owner above
+                    $1,000. Dates outside the selected week are rejected.
+                  </p>
+                </div>
+                <div className="no-print flex items-center gap-2">
+                  <select
+                    value={poFilterType}
+                    onChange={(e) => setPoFilterType(e.target.value)}
+                    className="text-xs border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white"
+                  >
+                    <option value="ALL">All Entry Types ({recap.paidOuts?.length || 0})</option>
+                    <option value="MANUAL">Manual Portal Entries</option>
+                    <option value="LEGACY_IMPORT">Legacy Imported (FR-1.27)</option>
+                  </select>
+                  {recap.status !== 'LOCKED' && (
+                    <button
+                      onClick={() => setShowLegacyModal(true)}
+                      className="text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-white font-semibold flex items-center gap-1"
+                    >
+                      <Upload className="w-3.5 h-3.5" /> Import Legacy Paid-Outs (FR-1.27)
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Add Paid Out Form */}
+              {recap.status !== 'LOCKED' && (
+                <form
+                  onSubmit={handleAddPaidOut}
+                  className="no-print grid sm:grid-cols-6 gap-3 p-4 rounded-xl bg-amber-50/70 border border-amber-200"
+                >
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                      Date (Inside Week)
+                    </label>
+                    <input
+                      type="date"
+                      required
+                      value={poDate}
+                      onChange={(e) => setPoDate(e.target.value)}
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-amber-300 bg-white text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                      Amount ($)
+                    </label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      required
+                      placeholder="e.g. 250.00"
+                      value={poAmount}
+                      onChange={(e) => setPoAmount(e.target.value)}
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-amber-300 bg-white text-xs font-bold"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                      Paid-Out Nature (12 Seeded)
+                    </label>
+                    <select
+                      value={poNatureId}
+                      onChange={(e) => setPoNatureId(e.target.value)}
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-amber-300 bg-white text-xs"
+                    >
+                      {paidOutNatures.map((n) => (
+                        <option key={n.id} value={n.id}>
+                          {n.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                      Description / Vendor
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="Reason / item purchased"
+                      value={poDesc}
+                      onChange={(e) => setPoDesc(e.target.value)}
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-amber-300 bg-white text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                      Employee {selectedNatureObj?.requiresEmp ? '(Required *)' : '(Optional)'}
+                    </label>
+                    <input
+                      type="text"
+                      required={!!selectedNatureObj?.requiresEmp}
+                      placeholder="Employee name"
+                      value={poEmployee}
+                      onChange={(e) => setPoEmployee(e.target.value)}
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-amber-300 bg-white text-xs"
+                    />
+                  </div>
+                  <div className="flex items-end gap-2">
+                    <div className="flex-1">
+                      <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                        Receipt Photo Ref
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="receipt.jpg"
+                        value={poReceipt}
+                        onChange={(e) => setPoReceipt(e.target.value)}
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-amber-300 bg-white text-xs"
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      className="px-3.5 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-white font-bold text-xs flex items-center gap-1 shrink-0 h-[32px]"
+                    >
+                      <Plus className="w-3.5 h-3.5" /> Add
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {/* Paid Outs Table */}
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs text-left">
+                  <thead className="bg-slate-50 text-slate-600 uppercase border-b border-slate-200">
+                    <tr>
+                      <th className="py-2.5 px-3">Date</th>
+                      <th className="py-2.5 px-3">Nature</th>
+                      <th className="py-2.5 px-3">Description</th>
+                      <th className="py-2.5 px-3">Employee</th>
+                      <th className="py-2.5 px-3">Receipt</th>
+                      <th className="py-2.5 px-3 text-right">Amount</th>
+                      <th className="py-2.5 px-3">Required Level</th>
+                      <th className="py-2.5 px-3">Approval Status</th>
+                      <th className="py-2.5 px-3 text-right no-print">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200">
+                    {filteredPaidOuts.map((po: any) => (
+                      <tr key={po.id} className="hover:bg-slate-50">
+                        <td className="py-2.5 px-3 whitespace-nowrap">{po.date?.slice(0, 10)}</td>
+                        <td className="py-2.5 px-3 font-semibold text-slate-800">
+                          {po.nature?.name}
+                        </td>
+                        <td className="py-2.5 px-3">{po.description}</td>
+                        <td className="py-2.5 px-3">{po.employeeName || '—'}</td>
+                        <td className="py-2.5 px-3 text-slate-500">{po.receiptFileName || '—'}</td>
+                        <td className="py-2.5 px-3 text-right font-bold">
+                          {fmtCurrency(po.amount)}
+                        </td>
+                        <td className="py-2.5 px-3">
+                          <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold text-[11px]">
+                            {po.approvalRequiredLevel}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-3">
+                          <span
+                            className={`px-2 py-0.5 rounded font-bold text-[11px] ${
+                              po.approvalStatus === 'APPROVED'
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : po.approvalStatus === 'REJECTED'
+                                  ? 'bg-red-100 text-red-800'
+                                  : 'bg-amber-100 text-amber-800'
+                            }`}
+                          >
+                            {po.approvalStatus}
+                          </span>
+                          {po.approvedBy && (
+                            <div className="text-[10px] text-slate-400">
+                              by {po.approvedBy.name}
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3 text-right no-print space-x-1 whitespace-nowrap">
+                          {po.approvalStatus === 'PENDING' && (
+                            <>
+                              <button
+                                onClick={() => handleDecidePaidOut(po.id, 'APPROVED')}
+                                className="px-2 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px]"
+                              >
+                                Approve
+                              </button>
+                              <button
+                                onClick={() => handleDecidePaidOut(po.id, 'REJECTED')}
+                                className="px-2 py-1 rounded bg-amber-600 hover:bg-amber-500 text-white font-bold text-[11px]"
+                              >
+                                Reject
+                              </button>
+                            </>
+                          )}
+                          {recap.status !== 'LOCKED' && (
+                            <button
+                              onClick={() => handleDeletePaidOut(po.id)}
+                              className="p-1 text-slate-400 hover:text-red-600"
+                              title="Delete Paid Out"
+                            >
+                              <Trash2 className="w-3.5 h-3.5 inline" />
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            {/* ============================================================= */}
+            {/* PAID INS LOG (FR-1.09) & DAILY CASH DEPOSITS LOG (FR-1.10)     */}
+            {/* ============================================================= */}
+            <div className="grid lg:grid-cols-2 gap-6">
+              {/* Paid Ins Log (FR-1.09) */}
+              <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 space-y-4">
+                <div>
+                  <h3 className="font-bold text-sm text-slate-900">
+                    Paid Ins Log (FR-1.09 — McLane Credits &amp; Other Paid Ins)
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    McLane Paid In automatically reduces Weekly Food Cost.
+                  </p>
+                </div>
+
+                {recap.status !== 'LOCKED' && (
+                  <form
+                    onSubmit={handleAddPaidIn}
+                    className="no-print grid grid-cols-2 sm:grid-cols-4 gap-2 p-3 rounded-xl bg-amber-50/70 border border-amber-200"
+                  >
+                    <input
+                      type="date"
+                      required
+                      value={piDate}
+                      onChange={(e) => setPiDate(e.target.value)}
+                      className="px-2 py-1.5 rounded border border-amber-300 bg-white text-xs"
+                    />
+                    <input
+                      type="number"
+                      step="0.01"
+                      required
+                      placeholder="Amount ($)"
+                      value={piAmount}
+                      onChange={(e) => setPiAmount(e.target.value)}
+                      className="px-2 py-1.5 rounded border border-amber-300 bg-white text-xs font-bold"
+                    />
+                    <select
+                      value={piNatureId}
+                      onChange={(e) => setPiNatureId(e.target.value)}
+                      className="px-2 py-1.5 rounded border border-amber-300 bg-white text-xs"
+                    >
+                      {paidInNatures.map((n) => (
+                        <option key={n.id} value={n.id}>
+                          {n.name}
+                        </option>
+                      ))}
+                    </select>
+                    <div className="flex gap-1">
+                      <input
+                        type="text"
+                        required
+                        placeholder="Credit memo / note"
+                        value={piDesc}
+                        onChange={(e) => setPiDesc(e.target.value)}
+                        className="w-full px-2 py-1.5 rounded border border-amber-300 bg-white text-xs"
+                      />
+                      <button
+                        type="submit"
+                        className="px-2.5 py-1.5 rounded bg-slate-900 text-white font-bold text-xs"
+                      >
+                        +
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                <table className="w-full text-xs text-left">
+                  <thead className="bg-slate-50 text-slate-600 uppercase border-b border-slate-200">
+                    <tr>
+                      <th className="py-2 px-2">Date</th>
+                      <th className="py-2 px-2">Nature</th>
+                      <th className="py-2 px-2">Description</th>
+                      <th className="py-2 px-2 text-right">Amount</th>
+                      <th className="py-2 px-2 no-print"></th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200">
+                    {(recap.paidIns || []).map((pi: any) => (
+                      <tr key={pi.id}>
+                        <td className="py-2 px-2">{pi.date?.slice(0, 10)}</td>
+                        <td className="py-2 px-2 font-semibold">{pi.nature?.name}</td>
+                        <td className="py-2 px-2">{pi.description}</td>
+                        <td className="py-2 px-2 text-right font-bold text-emerald-700">
+                          {fmtCurrency(pi.amount)}
+                        </td>
+                        <td className="py-2 px-2 text-right no-print">
+                          {recap.status !== 'LOCKED' && (
+                            <button
+                              onClick={() => handleDeletePaidIn(pi.id)}
+                              className="text-slate-400 hover:text-red-600"
+                            >
+                              <Trash2 className="w-3.5 h-3.5 inline" />
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Daily Cash Deposits Log (FR-1.10) */}
+              <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 space-y-4">
+                <div>
+                  <h3 className="font-bold text-sm text-slate-900">
+                    Daily Cash Deposit Log (FR-1.10)
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Over/(Short) is auto-calculated. A comment is mandatory whenever short.
+                  </p>
+                </div>
+
+                {recap.status !== 'LOCKED' && (
+                  <form
+                    onSubmit={handleAddCashDeposit}
+                    className="no-print grid grid-cols-2 sm:grid-cols-4 gap-2 p-3 rounded-xl bg-amber-50/70 border border-amber-200"
+                  >
+                    <input
+                      type="date"
+                      required
+                      value={cdDate}
+                      onChange={(e) => setCdDate(e.target.value)}
+                      className="px-2 py-1.5 rounded border border-amber-300 bg-white text-xs"
+                    />
+                    <input
+                      type="number"
+                      step="0.01"
+                      required
+                      placeholder="Deposit Due ($)"
+                      value={cdDue}
+                      onChange={(e) => setCdDue(e.target.value)}
+                      className="px-2 py-1.5 rounded border border-amber-300 bg-white text-xs"
+                    />
+                    <input
+                      type="number"
+                      step="0.01"
+                      required
+                      placeholder="Deposit Made ($)"
+                      value={cdMade}
+                      onChange={(e) => setCdMade(e.target.value)}
+                      className="px-2 py-1.5 rounded border border-amber-300 bg-white text-xs font-bold"
+                    />
+                    <div className="flex gap-1">
+                      <input
+                        type="text"
+                        placeholder="Comment (Req if short)"
+                        value={cdComment}
+                        onChange={(e) => setCdComment(e.target.value)}
+                        className="w-full px-2 py-1.5 rounded border border-amber-300 bg-white text-xs"
+                      />
+                      <button
+                        type="submit"
+                        className="px-2.5 py-1.5 rounded bg-slate-900 text-white font-bold text-xs"
+                      >
+                        +
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                <table className="w-full text-xs text-left">
+                  <thead className="bg-slate-50 text-slate-600 uppercase border-b border-slate-200">
+                    <tr>
+                      <th className="py-2 px-2">Date</th>
+                      <th className="py-2 px-2 text-right">Due</th>
+                      <th className="py-2 px-2 text-right">Deposited</th>
+                      <th className="py-2 px-2 text-right">Over/(Short)</th>
+                      <th className="py-2 px-2">Comment</th>
+                      <th className="py-2 px-2 no-print"></th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200">
+                    {(recap.cashDeposits || []).map((cd: any) => (
+                      <tr key={cd.id}>
+                        <td className="py-2 px-2">{cd.date?.slice(0, 10)}</td>
+                        <td className="py-2 px-2 text-right">{fmtCurrency(cd.depositDue)}</td>
+                        <td className="py-2 px-2 text-right">{fmtCurrency(cd.depositMade)}</td>
+                        <td
+                          className={`py-2 px-2 text-right font-bold ${
+                            cd.overShort < 0 ? 'text-red-600' : 'text-emerald-700'
+                          }`}
+                        >
+                          {fmtCurrency(cd.overShort)}
+                        </td>
+                        <td className="py-2 px-2 text-slate-600">{cd.comment || '—'}</td>
+                        <td className="py-2 px-2 text-right no-print">
+                          {recap.status !== 'LOCKED' && (
+                            <button
+                              onClick={() => handleDeleteDeposit(cd.id)}
+                              className="text-slate-400 hover:text-red-600"
+                            >
+                              <Trash2 className="w-3.5 h-3.5 inline" />
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ================================================================= */}
+        {/* TAB 3: 52-WEEK SUMMARY & MONTHLY VIEW (FR-1.13 & FR-1.14)         */}
+        {/* ================================================================= */}
+        {activeTab === 'SUMMARY' && (
+          <div className="space-y-6">
+            <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex flex-wrap items-center justify-between gap-4">
+              <div>
+                <h2 className="text-lg font-extrabold text-slate-900">
+                  Store Summary &amp; Monthly Ledger (FR-1.13 &amp; FR-1.14)
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Switch between the 52-Week Store Summary and the Calendar Month Paid-Out / Paid-In
+                  Ledger
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => setSummarySubView('WEEKLY_52')}
+                  className={`px-4 py-2 rounded-xl text-xs font-bold ${
+                    summarySubView === 'WEEKLY_52'
+                      ? 'bg-slate-900 text-white'
+                      : 'bg-slate-100 text-slate-700'
+                  }`}
+                >
+                  52-Week Summary (FR-1.13)
+                </button>
+                <button
+                  onClick={() => setSummarySubView('MONTHLY')}
+                  className={`px-4 py-2 rounded-xl text-xs font-bold ${
+                    summarySubView === 'MONTHLY'
+                      ? 'bg-slate-900 text-white'
+                      : 'bg-slate-100 text-slate-700'
+                  }`}
+                >
+                  Monthly View by Date (FR-1.14)
+                </button>
+              </div>
+            </div>
+
+            {summarySubView === 'WEEKLY_52' ? (
+              <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                <div className="overflow-x-auto max-h-[600px]">
+                  <table className="w-full text-xs text-left">
+                    <thead className="bg-slate-50 text-slate-600 uppercase border-b border-slate-200 sticky top-0">
+                      <tr>
+                        <th className="py-3 px-4">Denny&apos;s Week</th>
+                        <th className="py-3 px-4">Status</th>
+                        <th className="py-3 px-4 text-right">Net Sale</th>
+                        <th className="py-3 px-4 text-right">Total Labor $</th>
+                        <th className="py-3 px-4 text-right">Labor %</th>
+                        <th className="py-3 px-4 text-right">Total Food Cost</th>
+                        <th className="py-3 px-4 text-right">Food %</th>
+                        <th className="py-3 px-4 text-right">Total Paid Outs</th>
+                        <th className="py-3 px-4 text-right">Op Cost %</th>
+                        <th className="py-3 px-4 text-center">Jump</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200">
+                      {yearlySummary.map((row: any) => (
+                        <tr
+                          key={row.week.id}
+                          className={row.hasData ? 'bg-amber-50/30 hover:bg-amber-50' : 'hover:bg-slate-50'}
+                        >
+                          <td className="py-2.5 px-4 font-semibold">{row.week.label}</td>
+                          <td className="py-2.5 px-4">
+                            <span className="px-2 py-0.5 rounded bg-slate-100 font-bold text-[11px]">
+                              {row.status}
+                            </span>
+                          </td>
+                          <td className="py-2.5 px-4 text-right font-bold">
+                            {fmtCurrency(row.computed.netSale)}
+                          </td>
+                          <td className="py-2.5 px-4 text-right">
+                            {fmtCurrency(row.computed.totalLabor)}
+                          </td>
+                          <td className="py-2.5 px-4 text-right">
+                            {fmtPct(row.computed.laborPct)}
+                          </td>
+                          <td className="py-2.5 px-4 text-right">
+                            {fmtCurrency(row.computed.totalFoodCost)}
+                          </td>
+                          <td className="py-2.5 px-4 text-right">{fmtPct(row.computed.foodPct)}</td>
+                          <td className="py-2.5 px-4 text-right">
+                            {fmtCurrency(row.computed.totalPaidOuts)}
+                          </td>
+                          <td className="py-2.5 px-4 text-right font-bold">
+                            {fmtPct(row.computed.operatingCostPct)}
+                          </td>
+                          <td className="py-2.5 px-4 text-center">
+                            <button
+                              onClick={() => {
+                                setSelectedWeekId(row.week.id);
+                                setActiveTab('RECAP');
+                              }}
+                              className="px-2.5 py-1 rounded bg-slate-900 text-white font-semibold text-[11px]"
+                            >
+                              Jump
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            ) : (
+              <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 space-y-4">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-3">
+                    <label className="text-xs font-bold text-slate-700">Calendar Month (2026):</label>
+                    <select
+                      value={selectedMonth}
+                      onChange={(e) => setSelectedMonth(Number(e.target.value))}
+                      className="text-xs border border-slate-300 rounded-lg px-3 py-1.5 bg-white font-bold"
+                    >
+                      {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((m) => (
+                        <option key={m} value={m}>
+                          Month {m} / 2026
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  {monthlyData && (
+                    <div className="flex gap-4 text-xs font-bold">
+                      <span>
+                        Monthly Paid Outs: {fmtCurrency(monthlyData.totals?.totalPaidOuts)}
+                      </span>
+                      <span className="text-emerald-700">
+                        Monthly Paid Ins: {fmtCurrency(monthlyData.totals?.totalPaidIns)}
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                {monthlyData && (
+                  <div className="space-y-4">
+                    <div className="flex flex-wrap gap-2">
+                      {Object.entries(monthlyData.totals?.paidOutsByNature || {}).map(
+                        ([natureName, total]: [string, any]) => (
+                          <span
+                            key={natureName}
+                            className="text-xs px-3 py-1 rounded-full bg-slate-100 border border-slate-200 font-semibold"
+                          >
+                            {natureName}: <strong>{fmtCurrency(total)}</strong>
+                          </span>
+                        ),
+                      )}
+                    </div>
+
+                    <table className="w-full text-xs text-left">
+                      <thead className="bg-slate-50 text-slate-600 uppercase border-b border-slate-200">
+                        <tr>
+                          <th className="py-2.5 px-3">Date</th>
+                          <th className="py-2.5 px-3">Denny&apos;s Week</th>
+                          <th className="py-2.5 px-3">Nature</th>
+                          <th className="py-2.5 px-3">Description</th>
+                          <th className="py-2.5 px-3">Employee</th>
+                          <th className="py-2.5 px-3 text-right">Amount</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-200">
+                        {monthlyData.paidOuts.map((po: any) => (
+                          <tr key={po.id}>
+                            <td className="py-2 px-3">{po.date?.slice(0, 10)}</td>
+                            <td className="py-2 px-3">W{po.week?.weekNo}</td>
+                            <td className="py-2 px-3 font-semibold">{po.nature?.name}</td>
+                            <td className="py-2 px-3">{po.description}</td>
+                            <td className="py-2 px-3">{po.employeeName || '—'}</td>
+                            <td className="py-2 px-3 text-right font-bold">
+                              {fmtCurrency(po.amount)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ================================================================= */}
+        {/* TAB 4: EXPENSE MANAGEMENT WORKFLOW (FR-1.23 & FR-1.24)            */}
+        {/* ================================================================= */}
+        {activeTab === 'EXPENSES' && (
+          <div className="space-y-6">
+            <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+              <div>
+                <h2 className="text-lg font-extrabold text-slate-900">
+                  Expense &amp; Purchase Request Management (FR-1.23 &amp; FR-1.24)
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Workflow: <strong>Submitted → Approved → Paid → Booked</strong>. Limits: GM up to
+                  $100 · Dir of Ops up to $1,000 · Owner above $1,000. Self-approval is blocked and
+                  routed to the next level up (Owner self-requests are logged as Owner-approved).
+                </p>
+              </div>
+
+              <form
+                onSubmit={handleCreateExpense}
+                className="grid sm:grid-cols-6 gap-3 p-4 rounded-xl bg-slate-50 border border-slate-200"
+              >
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">Vendor</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. Hobart Service"
+                    value={expVendor}
+                    onChange={(e) => setExpVendor(e.target.value)}
+                    className="w-full px-2.5 py-1.5 rounded border border-slate-300 text-xs bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                    Category
+                  </label>
+                  <select
+                    value={expCategory}
+                    onChange={(e) => setExpCategory(e.target.value)}
+                    className="w-full px-2.5 py-1.5 rounded border border-slate-300 text-xs bg-white"
+                  >
+                    <option>Supplies and Maintenance</option>
+                    <option>Equipment &amp; Facilities</option>
+                    <option>Technology and POS</option>
+                    <option>Utilities &amp; Occupancy</option>
+                    <option>Local Store Marketing</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                    Amount ($)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    required
+                    placeholder="e.g. 645.00"
+                    value={expAmount}
+                    onChange={(e) => setExpAmount(e.target.value)}
+                    className="w-full px-2.5 py-1.5 rounded border border-slate-300 text-xs font-bold bg-amber-50"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                    Invoice #
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="INV-10024"
+                    value={expInvoice}
+                    onChange={(e) => setExpInvoice(e.target.value)}
+                    className="w-full px-2.5 py-1.5 rounded border border-slate-300 text-xs bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                    Description
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="Repair or item details"
+                    value={expDesc}
+                    onChange={(e) => setExpDesc(e.target.value)}
+                    className="w-full px-2.5 py-1.5 rounded border border-slate-300 text-xs bg-white"
+                  />
+                </div>
+                <div className="flex items-end">
+                  <button
+                    type="submit"
+                    className="w-full py-1.5 px-3 rounded-lg bg-red-600 hover:bg-red-500 text-white font-bold text-xs h-[32px]"
+                  >
+                    Submit Expense
+                  </button>
+                </div>
+              </form>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs text-left">
+                  <thead className="bg-slate-50 text-slate-600 uppercase border-b border-slate-200">
+                    <tr>
+                      <th className="py-3 px-3">Store</th>
+                      <th className="py-3 px-3">Vendor &amp; Category</th>
+                      <th className="py-3 px-3">Description / Invoice</th>
+                      <th className="py-3 px-3">Requester</th>
+                      <th className="py-3 px-3 text-right">Amount</th>
+                      <th className="py-3 px-3">Required Level</th>
+                      <th className="py-3 px-3">Status &amp; Payment</th>
+                      <th className="py-3 px-3 text-right">Role Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200">
+                    {expenses.map((exp) => (
+                      <tr key={exp.id} className="hover:bg-slate-50">
+                        <td className="py-3 px-3 font-bold">#{exp.store?.storeNo}</td>
+                        <td className="py-3 px-3">
+                          <div className="font-bold text-slate-900">{exp.vendor}</div>
+                          <div className="text-[11px] text-slate-500">{exp.category}</div>
+                        </td>
+                        <td className="py-3 px-3">
+                          <div>{exp.description}</div>
+                          {exp.invoiceNumber && (
+                            <div className="text-[11px] text-slate-400">
+                              Inv: {exp.invoiceNumber}
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-3 px-3">
+                          <div>{exp.requester?.name}</div>
+                          <div className="text-[10px] text-slate-400">
+                            {exp.requester?.primaryRole}
+                          </div>
+                        </td>
+                        <td className="py-3 px-3 text-right font-bold text-sm">
+                          {fmtCurrency(exp.amount)}
+                        </td>
+                        <td className="py-3 px-3">
+                          <span className="px-2 py-0.5 rounded bg-slate-100 font-bold text-[11px]">
+                            {exp.requiredLevel}
+                          </span>
+                        </td>
+                        <td className="py-3 px-3">
+                          <span
+                            className={`px-2 py-0.5 rounded font-bold text-[11px] ${
+                              exp.status === 'BOOKED'
+                                ? 'bg-purple-100 text-purple-800'
+                                : exp.status === 'PAID'
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : exp.status === 'APPROVED'
+                                    ? 'bg-blue-100 text-blue-800'
+                                    : exp.status === 'REJECTED'
+                                      ? 'bg-red-100 text-red-800'
+                                      : 'bg-amber-100 text-amber-800'
+                            }`}
+                          >
+                            {exp.status}
+                          </span>
+                          {exp.paymentRef && (
+                            <div className="text-[10px] text-slate-500 mt-0.5">
+                              Paid: {exp.paymentMethod} ({exp.paymentRef})
+                            </div>
+                          )}
+                          {exp.glCode && (
+                            <div className="text-[10px] text-purple-700 font-semibold">
+                              GL: {exp.glCode}
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-3 px-3 text-right space-x-1 whitespace-nowrap">
+                          {exp.status === 'SUBMITTED' && (
+                            <>
+                              <button
+                                onClick={() => handleDecideExpense(exp.id, 'APPROVED')}
+                                className="px-2.5 py-1 rounded bg-blue-600 hover:bg-blue-500 text-white font-bold text-[11px]"
+                              >
+                                Approve
+                              </button>
+                              <button
+                                onClick={() => handleDecideExpense(exp.id, 'REJECTED')}
+                                className="px-2.5 py-1 rounded bg-red-600 hover:bg-red-500 text-white font-bold text-[11px]"
+                              >
+                                Reject
+                              </button>
+                            </>
+                          )}
+                          {exp.status === 'APPROVED' &&
+                            (user?.primaryRole === 'ACCOUNTANT' ||
+                              user?.primaryRole === 'OWNER') && (
+                              <button
+                                onClick={() => setPayModalExpId(exp.id)}
+                                className="px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px]"
+                              >
+                                Record Payment (Accountant)
+                              </button>
+                            )}
+                          {exp.status === 'PAID' &&
+                            (user?.primaryRole === 'ACCOUNTANT' ||
+                              user?.primaryRole === 'OWNER') && (
+                              <button
+                                onClick={() => setBookModalExpId(exp.id)}
+                                className="px-2.5 py-1 rounded bg-purple-600 hover:bg-purple-500 text-white font-bold text-[11px]"
+                              >
+                                Book to GL (Accountant)
+                              </button>
+                            )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ================================================================= */}
+        {/* TAB 5: STAFF MEMOS & ACKNOWLEDGMENTS (FR-1.25)                    */}
+        {/* ================================================================= */}
+        {activeTab === 'MEMOS' && (
+          <div className="space-y-6">
+            {(user?.primaryRole === 'DIR_OPS' || user?.primaryRole === 'OWNER') && (
+              <form
+                onSubmit={handleCreateMemo}
+                className="no-print bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4"
+              >
+                <h3 className="font-bold text-base text-slate-900">
+                  Publish Official Staff Memo (FR-1.25)
+                </h3>
+                <div className="grid sm:grid-cols-3 gap-4">
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Memo Subject / Title
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={memoTitle}
+                      onChange={(e) => setMemoTitle(e.target.value)}
+                      placeholder="e.g. Updated Walk-In Cooler Temperature Log Policy"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">Priority</label>
+                    <select
+                      value={memoPriority}
+                      onChange={(e) => setMemoPriority(e.target.value)}
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs bg-white"
+                    >
+                      <option value="NORMAL">NORMAL</option>
+                      <option value="IMPORTANT">IMPORTANT</option>
+                      <option value="URGENT">URGENT</option>
+                    </select>
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Memo Body</label>
+                  <textarea
+                    rows={3}
+                    required
+                    value={memoBody}
+                    onChange={(e) => setMemoBody(e.target.value)}
+                    placeholder="Enter policy instructions for Store General Managers..."
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs"
+                  />
+                </div>
+                <div className="flex items-center justify-between">
+                  <label className="inline-flex items-center gap-2 text-xs font-semibold">
+                    <input
+                      type="checkbox"
+                      checked={memoAllStores}
+                      onChange={(e) => setMemoAllStores(e.target.checked)}
+                    />
+                    Publish to All 5 Portfolio Stores
+                  </label>
+                  <button
+                    type="submit"
+                    className="px-5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs"
+                  >
+                    Publish Signed Memo
+                  </button>
+                </div>
+              </form>
+            )}
+
+            <div className="space-y-4">
+              {memos.map((m) => {
+                const myAck = (m.acks || []).find((a: any) => a.userId === user?.id);
+                return (
+                  <div
+                    key={m.id}
+                    className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-100 pb-3">
+                      <div>
+                        <span
+                          className={`text-[10px] font-bold px-2 py-0.5 rounded mr-2 ${
+                            m.priority === 'URGENT'
+                              ? 'bg-red-100 text-red-700'
+                              : 'bg-amber-100 text-amber-800'
+                          }`}
+                        >
+                          {m.priority}
+                        </span>
+                        <h3 className="inline font-bold text-base text-slate-900">{m.title}</h3>
+                        <div className="text-xs text-slate-500 mt-1">
+                          Signed by: <strong>{m.signedByName}</strong>, {m.signedByTitle} ·
+                          Published {new Date(m.publishedAt).toLocaleDateString()}
+                        </div>
+                      </div>
+                      <button
+                        onClick={() => window.print()}
+                        className="no-print text-xs px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold flex items-center gap-1"
+                      >
+                        <Printer className="w-3.5 h-3.5" /> Print PDF for BOH Posting
+                      </button>
+                    </div>
+
+                    <pre className="whitespace-pre-wrap font-sans text-xs text-slate-700 leading-relaxed bg-slate-50 p-4 rounded-xl border border-slate-100">
+                      {m.body}
+                    </pre>
+
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2">
+                      <div className="text-xs text-slate-600">
+                        <strong>Acknowledgments ({m.acks?.length || 0}):</strong>{' '}
+                        {(m.acks || []).map((a: any) => (
+                          <span
+                            key={a.id}
+                            className="inline-block ml-1.5 px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 text-[11px]"
+                          >
+                            ✓ {a.user?.name} ({new Date(a.readAt).toLocaleDateString()})
+                          </span>
+                        ))}
+                      </div>
+
+                      {!myAck && (
+                        <div className="no-print flex items-center gap-2">
+                          <input
+                            type="text"
+                            placeholder="Optional note..."
+                            value={ackNotes[m.id] || ''}
+                            onChange={(e) =>
+                              setAckNotes({ ...ackNotes, [m.id]: e.target.value })
+                            }
+                            className="px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs"
+                          />
+                          <button
+                            onClick={() => handleAckMemo(m.id)}
+                            className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs"
+                          >
+                            Acknowledge Reading
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* ================================================================= */}
+        {/* TAB 6: STORES MASTER, SIGN-UP APPROVALS, ROLES & AUDIT (FR-1.01+) */}
+        {/* ================================================================= */}
+        {activeTab === 'ADMIN' && (
+          <div className="space-y-6">
+            {/* Pending Sign-Up Requests (FR-1.21) */}
+            <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+              <h3 className="font-bold text-base text-slate-900 flex items-center gap-2">
+                <UserCheck className="w-5 h-5 text-amber-500" /> Pending Account Sign-Up Requests
+                (FR-1.21)
+              </h3>
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs text-left">
+                  <thead className="bg-slate-50 text-slate-600 uppercase border-b border-slate-200">
+                    <tr>
+                      <th className="py-2.5 px-3">Name</th>
+                      <th className="py-2.5 px-3">Email</th>
+                      <th className="py-2.5 px-3">Requested Role</th>
+                      <th className="py-2.5 px-3">Requested Store</th>
+                      <th className="py-2.5 px-3">Notes</th>
+                      <th className="py-2.5 px-3">Status</th>
+                      <th className="py-2.5 px-3 text-right">Decision</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200">
+                    {signupRequests.map((sr) => (
+                      <tr key={sr.id}>
+                        <td className="py-2.5 px-3 font-bold">{sr.name}</td>
+                        <td className="py-2.5 px-3">{sr.email}</td>
+                        <td className="py-2.5 px-3">{sr.requestedRole}</td>
+                        <td className="py-2.5 px-3">#{sr.requestedStoreNo || 'Any'}</td>
+                        <td className="py-2.5 px-3 text-slate-500">{sr.notes || '—'}</td>
+                        <td className="py-2.5 px-3">
+                          <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-800 font-bold text-[11px]">
+                            {sr.status}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-3 text-right space-x-1">
+                          {sr.status === 'PENDING' && (
+                            <>
+                              <button
+                                onClick={() => handleDecideSignup(sr, true)}
+                                className="px-2.5 py-1 rounded bg-emerald-600 text-white font-bold text-[11px]"
+                              >
+                                Approve &amp; Assign Store
+                              </button>
+                              <button
+                                onClick={() => handleDecideSignup(sr, false)}
+                                className="px-2.5 py-1 rounded bg-red-600 text-white font-bold text-[11px]"
+                              >
+                                Reject
+                              </button>
+                            </>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            {/* Store Master & Contact Single Source of Truth (FR-1.01 & FR-1.26) */}
+            <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+              <h3 className="font-bold text-base text-slate-900 flex items-center gap-2">
+                <Building2 className="w-5 h-5 text-red-600" /> Store &amp; Entity Master Directory
+                (FR-1.01 &amp; FR-1.26 Single Source for Vendor Forms)
+              </h3>
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs text-left">
+                  <thead className="bg-slate-50 text-slate-600 uppercase border-b border-slate-200">
+                    <tr>
+                      <th className="py-2.5 px-3">Store # / Denny&apos;s #</th>
+                      <th className="py-2.5 px-3">Legal Entity &amp; ADP Code</th>
+                      <th className="py-2.5 px-3">Store Phone &amp; Email</th>
+                      <th className="py-2.5 px-3">Hiring Email (FR-1.26)</th>
+                      <th className="py-2.5 px-3">GM &amp; Secondary Contact</th>
+                      <th className="py-2.5 px-3">Targets (Labor / Food)</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200">
+                    {stores.map((s) => (
+                      <tr key={s.id}>
+                        <td className="py-2.5 px-3 font-bold">
+                          #{s.storeNo} (DFO #{s.dennysRestaurantNo})
+                          <div className="text-[11px] text-slate-500 font-normal">
+                            {s.city}, {s.state}
+                          </div>
+                        </td>
+                        <td className="py-2.5 px-3">
+                          <div className="font-semibold">{s.entity?.legalName}</div>
+                          <div className="text-[11px] text-slate-500">
+                            ADP Co Code: <strong>{s.entity?.adpCompanyCode}</strong> · EIN ...
+                            {s.entity?.einLast4}
+                          </div>
+                        </td>
+                        <td className="py-2.5 px-3">
+                          <div>{s.phone}</div>
+                          <div className="text-[11px] text-slate-500">{s.email}</div>
+                        </td>
+                        <td className="py-2.5 px-3 font-semibold text-slate-700">
+                          {s.hiringEmail || '—'}
+                        </td>
+                        <td className="py-2.5 px-3">
+                          <div className="font-semibold">{s.gmName}</div>
+                          <div className="text-[11px] text-slate-500">{s.secondaryContact}</div>
+                        </td>
+                        <td className="py-2.5 px-3">
+                          Labor: <strong>{s.targetLaborPct}%</strong> · Food:{' '}
+                          <strong>{s.targetFoodPct}%</strong>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            {/* Dual-Store GM / MUM Assignment & Out-of-Office Delegation (FR-1.02 & FR-1.24) */}
+            <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+              <h3 className="font-bold text-base text-slate-900">
+                Users, Multi-Store GM / MUM Coverage (FR-1.02) &amp; Out-of-Office Delegates
+                (FR-1.24)
+              </h3>
+
+              <form
+                onSubmit={handleAssignStoreRole}
+                className="grid sm:grid-cols-6 gap-3 p-4 rounded-xl bg-slate-50 border border-slate-200"
+              >
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">User</label>
+                  <select
+                    value={assignUserId}
+                    onChange={(e) => setAssignUserId(e.target.value)}
+                    className="w-full px-2 py-1.5 rounded border border-slate-300 text-xs bg-white"
+                  >
+                    {allUsers.map((u) => (
+                      <option key={u.id} value={u.id}>
+                        {u.name} ({u.primaryRole})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">Store</label>
+                  <select
+                    value={assignStoreId}
+                    onChange={(e) => setAssignStoreId(e.target.value)}
+                    className="w-full px-2 py-1.5 rounded border border-slate-300 text-xs bg-white"
+                  >
+                    {stores.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        #{s.storeNo} - {s.city}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                    Store Role
+                  </label>
+                  <select
+                    value={assignRole}
+                    onChange={(e) => setAssignRole(e.target.value)}
+                    className="w-full px-2 py-1.5 rounded border border-slate-300 text-xs bg-white"
+                  >
+                    <option value="GM">GM (General Manager)</option>
+                    <option value="MUM">MUM (Multi-Unit Support)</option>
+                    <option value="SHIFT_MGR">Shift Manager</option>
+                    <option value="VIEWER">Viewer</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                    Start Date (MUM)
+                  </label>
+                  <input
+                    type="date"
+                    value={assignStartOn}
+                    onChange={(e) => setAssignStartOn(e.target.value)}
+                    className="w-full px-2 py-1.5 rounded border border-slate-300 text-xs bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                    End Date (MUM)
+                  </label>
+                  <input
+                    type="date"
+                    value={assignEndOn}
+                    onChange={(e) => setAssignEndOn(e.target.value)}
+                    className="w-full px-2 py-1.5 rounded border border-slate-300 text-xs bg-white"
+                  />
+                </div>
+                <div className="flex items-end">
+                  <button
+                    type="submit"
+                    className="w-full py-1.5 px-3 rounded-lg bg-slate-900 text-white font-bold text-xs h-[32px]"
+                  >
+                    Assign Store
+                  </button>
+                </div>
+              </form>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs text-left">
+                  <thead className="bg-slate-50 text-slate-600 uppercase border-b border-slate-200">
+                    <tr>
+                      <th className="py-2.5 px-3">User</th>
+                      <th className="py-2.5 px-3">Primary Role &amp; MFA</th>
+                      <th className="py-2.5 px-3">Assigned Stores (GM / MUM)</th>
+                      <th className="py-2.5 px-3">Out-of-Office Delegate (FR-1.24)</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200">
+                    {allUsers.map((u) => (
+                      <tr key={u.id}>
+                        <td className="py-2.5 px-3">
+                          <div className="font-bold">{u.name}</div>
+                          <div className="text-[11px] text-slate-500">{u.email}</div>
+                        </td>
+                        <td className="py-2.5 px-3">
+                          <span className="px-2 py-0.5 rounded bg-slate-100 font-bold text-[11px]">
+                            {u.primaryRole}
+                          </span>
+                          {u.mfaEnabled && (
+                            <span className="ml-1.5 px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold">
+                              MFA Enforced
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3">
+                          {['OWNER', 'DIR_OPS', 'ACCOUNTANT'].includes(u.primaryRole) ? (
+                            <span className="text-slate-500 font-semibold">
+                              All 5 Portfolio Stores
+                            </span>
+                          ) : (
+                            <div className="flex flex-wrap gap-1">
+                              {(u.storeRoles || []).map((sr: any) => (
+                                <span
+                                  key={sr.id}
+                                  className="px-2 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-900 font-semibold text-[11px]"
+                                >
+                                  #{sr.store?.storeNo} ({sr.role})
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3">
+                          <select
+                            value={u.outOfOfficeDelegateId || ''}
+                            onChange={(e) => handleSetDelegate(u.id, e.target.value)}
+                            className="text-xs border border-slate-300 rounded px-2 py-1 bg-white"
+                          >
+                            <option value="">None (Active in Office)</option>
+                            {allUsers
+                              .filter((other) => other.id !== u.id)
+                              .map((other) => (
+                                <option key={other.id} value={other.id}>
+                                  Delegate to: {other.name} ({other.primaryRole})
+                                </option>
+                              ))}
+                          </select>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            {/* Immutable Audit Trail (FR-1.19) */}
+            <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+              <h3 className="font-bold text-base text-slate-900 flex items-center gap-2">
+                <ShieldAlert className="w-5 h-5 text-slate-700" /> System Audit Trail (FR-1.19 &amp;
+                NFR-S6)
+              </h3>
+              <div className="overflow-x-auto max-h-96">
+                <table className="w-full text-xs text-left">
+                  <thead className="bg-slate-50 text-slate-600 uppercase border-b border-slate-200 sticky top-0">
+                    <tr>
+                      <th className="py-2 px-3">Timestamp</th>
+                      <th className="py-2 px-3">Actor</th>
+                      <th className="py-2 px-3">Role</th>
+                      <th className="py-2 px-3">Object</th>
+                      <th className="py-2 px-3">Action</th>
+                      <th className="py-2 px-3">Details</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200">
+                    {auditLogs.map((log) => (
+                      <tr key={log.id}>
+                        <td className="py-2 px-3 whitespace-nowrap text-slate-500">
+                          {new Date(log.createdAt).toLocaleString()}
+                        </td>
+                        <td className="py-2 px-3 font-semibold">
+                          {log.actor?.name || log.actorEmail || 'System'}
+                        </td>
+                        <td className="py-2 px-3">{log.actorRole || '—'}</td>
+                        <td className="py-2 px-3 font-mono text-[11px]">{log.objectType}</td>
+                        <td className="py-2 px-3 font-bold text-slate-800">{log.action}</td>
+                        <td className="py-2 px-3 font-mono text-[10px] text-slate-500 max-w-md truncate">
+                          {JSON.stringify(log.newValue || log.oldValue || {})}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        )}
+        {/* ================================================================= */}
+        {/* PHASE 2: INVENTORY, MCLANE ORDER GUIDE & FOOD COST (FR-2.01–2.18) */}
+        {/* ================================================================= */}
+        {activeTab === 'INVENTORY' && (
+          <InventoryModuleView
+            user={user}
+            stores={stores}
+            selectedStoreId={selectedStoreId}
+            selectedWeekId={selectedWeekId}
+            showMessage={showMessage}
+          />
+        )}
+        {/* ================================================================= */}
+        {/* PHASE 3: PAYROLL, TIP CREDIT AUDIT & HR ONBOARDING (FR-3.01–3.21) */}
+        {/* ================================================================= */}
+        {activeTab === 'PAYROLL' && (
+          <PayrollModuleView
+            user={user}
+            stores={stores}
+            selectedStoreId={selectedStoreId}
+            selectedWeekId={selectedWeekId}
+            showMessage={showMessage}
+          />
+        )}
+        {/* ================================================================= */}
+        {/* PHASE 4: DSR, 3PD PAYOUTS, DFO INVOICES & ENTITY P&L (FR-4.01–4.20)*/}
+        {/* ================================================================= */}
+        {activeTab === 'FINANCIALS' && (
+          <FinancialsModuleView
+            user={user}
+            stores={stores}
+            entities={entities}
+            selectedStoreId={selectedStoreId}
+            selectedWeekId={selectedWeekId}
+            showMessage={showMessage}
+          />
+        )}
+        {/* ================================================================= */}
+        {/* PHASE 5: BRAND KPIS, REVIEWS, AUDITS, FACILITIES & M&A (FR-5.01–20)*/}
+        {/* ================================================================= */}
+        {activeTab === 'PERFORMANCE' && (
+          <PerformanceModuleView
+            user={user}
+            stores={stores}
+            selectedStoreId={selectedStoreId}
+            selectedWeekId={selectedWeekId}
+            showMessage={showMessage}
+          />
+        )}
+      </main>
+
+      {/* Reopen Locked Week Modal (FR-1.12) */}
+      {showReopenModal && (
+        <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4">
+            <h3 className="font-bold text-base text-slate-900">
+              Reopen Locked Week (FR-1.12 Audit Requirement)
+            </h3>
+            <p className="text-xs text-slate-600">
+              Only the Director of Operations or Owner can reopen a locked week. Please enter the
+              reason for the audit log:
+            </p>
+            <textarea
+              rows={3}
+              value={reopenReason}
+              onChange={(e) => setReopenReason(e.target.value)}
+              placeholder="e.g. Late produce credit memo received from Brothers Produce"
+              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs"
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                onClick={() => setShowReopenModal(false)}
+                className="px-4 py-2 rounded-lg bg-slate-100 text-xs font-semibold"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={() => handleStatusTransition('REOPEN', reopenReason)}
+                className="px-4 py-2 rounded-lg bg-red-600 text-white text-xs font-bold"
+              >
+                Confirm Reopen
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Legacy Paid-Out Importer Modal (FR-1.27) */}
+      {showLegacyModal && (
+        <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-lg w-full p-6 space-y-4">
+            <h3 className="font-bold text-base text-slate-900">
+              Import &amp; Map Legacy Paid-Out Workbook Rows (FR-1.27)
+            </h3>
+            <p className="text-xs text-slate-600">
+              Paste rows in format <code>YYYY-MM-DD | Amount | Free-Text Reason | Description</code>.
+              The importer automatically maps free-text reasons (e.g. &ldquo;lawn care&rdquo;,
+              &ldquo;advance&rdquo;, &ldquo;HEB food&rdquo;) to the 12 structured natures and sorts
+              by date.
+            </p>
+            <textarea
+              rows={5}
+              value={legacyText}
+              onChange={(e) => setLegacyText(e.target.value)}
+              className="w-full px-3 py-2 rounded-lg border border-slate-300 font-mono text-xs"
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                onClick={() => setShowLegacyModal(false)}
+                className="px-4 py-2 rounded-lg bg-slate-100 text-xs font-semibold"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleImportLegacyPaidOuts}
+                className="px-4 py-2 rounded-lg bg-slate-900 text-white text-xs font-bold"
+              >
+                Map &amp; Import Rows
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Accountant Record Payment Modal (FR-1.23) */}
+      {payModalExpId && (
+        <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
+          <form
+            onSubmit={handlePayExpense}
+            className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4"
+          >
+            <h3 className="font-bold text-base text-slate-900">
+              Record Expense Payment (Accountant — FR-1.23)
+            </h3>
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">Payment Method</label>
+              <input
+                type="text"
+                required
+                value={payMethod}
+                onChange={(e) => setPayMethod(e.target.value)}
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Payment Reference / Check / ACH #
+              </label>
+              <input
+                type="text"
+                required
+                placeholder="e.g. ACH-20261109-881"
+                value={payRef}
+                onChange={(e) => setPayRef(e.target.value)}
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs"
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setPayModalExpId(null)}
+                className="px-4 py-2 rounded-lg bg-slate-100 text-xs font-semibold"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-lg bg-emerald-600 text-white text-xs font-bold"
+              >
+                Mark as PAID
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Accountant Book Expense Modal (FR-1.23) */}
+      {bookModalExpId && (
+        <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
+          <form
+            onSubmit={handleBookExpense}
+            className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4"
+          >
+            <h3 className="font-bold text-base text-slate-900">
+              Book Expense to Entity General Ledger (FR-1.23)
+            </h3>
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Chart of Accounts GL Code
+              </label>
+              <input
+                type="text"
+                required
+                value={bookGlCode}
+                onChange={(e) => setBookGlCode(e.target.value)}
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs"
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setBookModalExpId(null)}
+                className="px-4 py-2 rounded-lg bg-slate-100 text-xs font-semibold"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-lg bg-purple-600 text-white text-xs font-bold"
+              >
+                Mark as BOOKED
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}
+
