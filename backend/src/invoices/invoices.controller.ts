@@ -41,6 +41,19 @@ export class InvoicesController {
     return this.invoices.upload(req.user, file, body);
   }
 
+  @Get('week/:storeId/:weekId')
+  @RequirePermission('invoice.view')
+  forWeek(@Request() req: any, @Param('storeId') storeId: string, @Param('weekId') weekId: string) {
+    return this.invoices.listForWeek(req.user, storeId, weekId);
+  }
+
+  /** { weekId } moves the invoice to that week; { weekId: null, reason } removes it from its week. */
+  @Post(':id/week')
+  @RequirePermission('invoice.review', 'invoice.post')
+  assignWeek(@Request() req: any, @Param('id') id: string, @Body() body: { weekId: string | null; reason?: string }) {
+    return this.invoices.assignWeek(req.user, id, body);
+  }
+
   @Get(':id')
   @RequirePermission('invoice.view')
   get(@Request() req: any, @Param('id') id: string) {

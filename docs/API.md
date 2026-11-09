@@ -58,8 +58,14 @@ Decide items with the existing `POST /recaps/paid-outs/:id/decide` and `POST /ex
 | POST | `/invoices/:id/pay` | `invoice.pay` | `{paymentMethod, paymentRef?, paidOn?}` `POSTED → PAID` |
 | POST | `/invoices/:id/void` | `invoice.void` | `{reason}`; a posted/paid invoice is removed from the recap. |
 | GET | `/invoices/ap-aging?storeId=&asOf=` | `invoice.view` | Buckets: current, 1–30, 31–60, 61–90, 90+ days past due. |
+| GET | `/invoices/week/:storeId/:weekId` | `invoice.view` | Invoices in one store's Denny's week, with the McLane / produce totals that feed its recap. |
+| POST | `/invoices/:id/week` | `invoice.review` or `invoice.post` | `{weekId}` moves the invoice to another week; `{weekId: null}` removes it from its week. A `reason` is required for posted/paid invoices; locked weeks are refused. |
 
 Manual invoices entered through `POST /inventory/invoices` are created as `POSTED`.
+
+**PDF parsers** — McLane invoices and credit memos are detected automatically and read with the McLane parser (totals and the food / non-food / misc split come from the "Customer Account Summary" GL rows; credit memos keep the original invoice number). Produce invoices need `vendorName` set to a produce vendor because the vendor name is not printed on the PDF. Other PDFs use a generic reader. All PDFs are read with Poppler's `pdftotext -layout`; see the RUNBOOK.
+
+**Weeks** — an invoice belongs to the Denny's week of its delivery date (or invoice date when there is none). Only posted/paid invoices count in that week's recap.
 
 **CSV invoice format** — a header row with any of: `Item #`, `Description`, `Qty Ordered`, `Qty Shipped`, `Unit Price`, `Ext Price` (aliases accepted), optionally `Invoice #`, `Date`, `Vendor` on the first data row.
 

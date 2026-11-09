@@ -22,6 +22,7 @@ From the repository root, `npm run dev` starts both API and web together.
 | `STORAGE_DIR` | `backend/storage` | Uploaded receipts and invoices. Back this folder up with the database. |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` | not set | Email notifications. Without `SMTP_HOST`, nothing is emailed; in-app notifications still work. |
 | `PORTAL_URL` | `http://localhost:3000` | Link included in notification emails. |
+| `PDFTOTEXT_PATH` | auto-detected | Full path to Poppler's `pdftotext`. Needed to read McLane/produce invoice PDFs. Found automatically on `PATH`, in Git for Windows (`C:\Program Files\Git\mingw64\bin`) or `C:\Program Files\poppler`. |
 
 Web: `NEXT_PUBLIC_API_URL` (default `http://localhost:4000/api`) in `frontend/.env.local`.
 
@@ -79,7 +80,7 @@ Suggested schedule: a nightly Windows Task Scheduler job running `backup-db.ps1`
 
 | Command | What it does |
 |---|---|
-| `npm test --prefix backend` | Unit tests (invoice parser, report export). No database. |
+| `npm test --prefix backend` | Unit tests (invoice parsers — including the real McLane and produce PDFs in `backend/test/fixtures` — and report export). Needs `pdftotext`; no database. |
 | `npm run test:e2e --prefix backend` | End-to-end API tests. Drops and rebuilds the **`dennys_ops_test`** schema (migrations + seed), then exercises RBAC, approvals, voids, attachments, AP lifecycle, reports, employees, scheduling and inventory. The `dennys_ops` schema is never touched. |
 | `npm run lint` (root) | Type-checks backend and frontend. |
 
@@ -91,5 +92,6 @@ Suggested schedule: a nightly Windows Task Scheduler job running `backup-db.ps1`
 | `EPERM … query_engine-windows.dll.node` during `prisma generate` | The API is running and holds the engine file. Stop it, generate, start again. |
 | Login returns 500 "table does not exist" | Migrations were not applied: `npm run db:migrate --prefix backend`. |
 | The web app shows a 500 after a build | A `next build` replaced `.next` under a running `next dev`. Restart `npm run dev`. |
+| Invoice PDFs read badly / "pdftotext is not installed" warning | Install Git for Windows or Poppler, or set `PDFTOTEXT_PATH`. Without it a basic reader is used and every field must be checked. |
 | Uploaded PDF rejected as "no readable text" | It is a scanned image. Enter the invoice manually (Inventory → Invoices) or upload a CSV export. |
 | Emails not arriving | Check `SMTP_*` variables; failures are logged as warnings by `MailService` and never block the action. |

@@ -475,43 +475,47 @@ model ItemPrice {
 }
 
 model VendorInvoice {
-  id            String              @id @default(uuid())
-  storeId       String
-  store         Store               @relation(fields: [storeId], references: [id], onDelete: Cascade)
-  weekId        String?
-  week          DennysWeek?         @relation(fields: [weekId], references: [id])
-  vendorName    String // McLane, Brothers Produce, Local Produce
-  invoiceNo     String
-  poNumber      String?
-  date          DateTime
-  type          String              @default("INVOICE") // INVOICE, CREDIT (FR-2.05, FR-2.06)
-  reasonCode    String? // Add On, Damaged, Refusal, Route Return Shortage, Spoilage, Shortage, Mispick (FR-2.06)
-  total         Float
-  foodAmount    Float
-  nonFoodAmount Float               @default(0)
-  fileName      String?
-  syncedToRecap Boolean             @default(true)
-  status        String              @default("POSTED") // UPLOADED -> REVIEWED -> POSTED -> PAID, or VOID
-  source        String              @default("MANUAL") // MANUAL, PDF_UPLOAD, CSV_UPLOAD
-  vendorId      String?
-  vendor        Vendor?             @relation(fields: [vendorId], references: [id])
-  termsDays     Int                 @default(14)
-  dueDate       DateTime?
-  parseWarnings Json?
-  reviewedById  String?
-  reviewedAt    DateTime?
-  postedById    String?
-  postedAt      DateTime?
-  paidById      String?
-  paidAt        DateTime?
-  paymentMethod String?
-  paymentRef    String?
-  voidedById    String?
-  voidedAt      DateTime?
-  voidReason    String?
-  createdAt     DateTime            @default(now())
-  updatedAt     DateTime            @default(now()) @updatedAt
-  lines         VendorInvoiceLine[]
+  id                String              @id @default(uuid())
+  storeId           String
+  store             Store               @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  weekId            String?
+  week              DennysWeek?         @relation(fields: [weekId], references: [id])
+  vendorName        String // McLane, Brothers Produce, Local Produce
+  invoiceNo         String
+  poNumber          String?
+  date              DateTime
+  type              String              @default("INVOICE") // INVOICE, CREDIT (FR-2.05, FR-2.06)
+  reasonCode        String? // Add On, Damaged, Refusal, Route Return Shortage, Spoilage, Shortage, Mispick (FR-2.06)
+  total             Float
+  foodAmount        Float
+  nonFoodAmount     Float               @default(0)
+  fileName          String?
+  syncedToRecap     Boolean             @default(true)
+  status            String              @default("POSTED") // UPLOADED -> REVIEWED -> POSTED -> PAID, or VOID
+  source            String              @default("MANUAL") // MANUAL, PDF_UPLOAD, CSV_UPLOAD
+  vendorId          String?
+  vendor            Vendor?             @relation(fields: [vendorId], references: [id])
+  termsDays         Int                 @default(14)
+  dueDate           DateTime?
+  parseWarnings     Json?
+  glSummary         Json? // McLane Customer Account Summary rows + cost-group totals
+  customerNumber    String?
+  deliveryDate      DateTime?
+  originalInvoiceNo String? // credit memos: the invoice they adjust
+  reviewedById      String?
+  reviewedAt        DateTime?
+  postedById        String?
+  postedAt          DateTime?
+  paidById          String?
+  paidAt            DateTime?
+  paymentMethod     String?
+  paymentRef        String?
+  voidedById        String?
+  voidedAt          DateTime?
+  voidReason        String?
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @default(now()) @updatedAt
+  lines             VendorInvoiceLine[]
 }
 
 model VendorInvoiceLine {

@@ -356,7 +356,17 @@ export class InventoryService {
     return created;
   }
 
-  async syncWeekInvoicesToRecap(storeId: string, weekId: string, user: any) {
+  /**
+   * Recompute the week's McLane / produce figures from its posted invoices.
+   * `force` rewrites a vendor group even when no invoice is left in the week
+   * (used after an invoice is removed or moved out of it).
+   */
+  async syncWeekInvoicesToRecap(
+    storeId: string,
+    weekId: string,
+    user: any,
+    force: { mclane?: boolean; produce?: boolean } = {},
+  ) {
     const allInvoices = await this.prisma.vendorInvoice.findMany({
       where: { storeId, weekId },
     });
@@ -365,8 +375,8 @@ export class InventoryService {
     const isMclaneInv = (i: { vendorName: string }) => i.vendorName.toLowerCase().includes('mclane');
     const touchedByWorkflow = (i: { source: string; status: string }) =>
       i.source !== 'MANUAL' || i.status === 'VOID';
-    const hadMclane = allInvoices.some((i) => isMclaneInv(i) && touchedByWorkflow(i));
-    const hadProduce = allInvoices.some((i) => !isMclaneInv(i) && touchedByWorkflow(i));
+    const hadMclane = !!force.mclane || allInvoices.some((i) => isMclaneInv(i) && touchedByWorkflow(i));
+    const hadProduce = !!force.produce || allInvoices.some((i) => !isMclaneInv(i) && touchedByWorkflow(i));
 
     let mclaneTotal = 0;
     let mclaneFood = 0;
@@ -384,9 +394,13 @@ export class InventoryService {
       }
     }
 
-    const existingRecap = await this.prisma.weeklyRecap.findUnique({
+    let existingRecap = await this.prisma.weeklyRecap.findUnique({
       where: { storeId_weekId: { storeId, weekId } },
     });
+    // Posting an invoice into a week that has no recap yet starts that week's recap.
+    if (!existingRecap && invoices.length > 0) {
+      existingRecap = await this.prisma.weeklyRecap.create({ data: { storeId, weekId, status: 'DRAFT' } });
+    }
 
     if (existingRecap && existingRecap.status !== 'LOCKED') {
       await this.prisma.weeklyRecap.update({

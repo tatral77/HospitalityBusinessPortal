@@ -1,4 +1,6 @@
 import { INestApplication } from '@nestjs/common';
+import { readFileSync } from 'fs';
+import { join } from 'path';
 import * as XLSX from 'xlsx';
 import { api, createApp, login, USERS } from './helpers';
 import { Fixtures, loadFixtures } from './fixtures';
@@ -96,6 +98,105 @@ describe('Accounts payable lifecycle and reports', () => {
     expect(voided.body.status).toBe('VOID');
     const recapVoid = await acct.get(`/recaps/store/${store.id}/week/${week.id}`).expect(200);
     expect(recapVoid.body.mclaneTotal).toBe(0);
+  });
+
+  describe('real McLane and produce PDFs', () => {
+    const fixture = (f: string) => readFileSync(join(__dirname, 'fixtures', f));
+
+    it('reads a McLane invoice to the cent and splits food / non-food from the GL summary', async () => {
+      const gm = api(app, await login(app, USERS.gm));
+      const res = await gm
+        .upload('/invoices/upload')
+        .field('storeId', fx.stores['7916'].id)
+        .attach('file', fixture('05_Aug_2026.pdf'), { filename: '05_Aug_2026.pdf', contentType: 'application/pdf' })
+        .expect(201);
+      expect(res.body).toMatchObject({ invoiceNo: '82523944', type: 'INVOICE', status: 'UPLOADED', vendorName: 'McLane' });
+      expect(res.body.total).toBeCloseTo(6927.73, 2);
+      expect(res.body.foodAmount).toBeCloseTo(5963.64, 2);
+      expect(res.body.nonFoodAmount).toBeCloseTo(6927.73 - 5963.64, 2);
+      expect(res.body.date.slice(0, 10)).toBe('2026-08-05');
+      expect(res.body.glSummary.rows.length).toBeGreaterThan(0);
+      expect(res.body.parseWarnings.join(' ')).toMatch(/GL code 9999 has no label/);
+      expect(res.body.lines.length).toBeGreaterThan(0);
+    });
+
+    it('reads a McLane credit memo and warns about the store number when uploaded to the wrong store', async () => {
+      const owner = api(app, await login(app, USERS.owner));
+      const res = await owner
+        .upload('/invoices/upload')
+        .field('storeId', fx.stores['8615'].id)
+        .attach('file', fixture('10_Sept_2026.pdf'), { filename: '10_Sept_2026.pdf', contentType: 'application/pdf' })
+        .expect(201);
+      expect(res.body).toMatchObject({ invoiceNo: '82842405', type: 'CREDIT', originalInvoiceNo: '82822063' });
+      expect(res.body.total).toBeCloseTo(20.22, 2);
+      expect(res.body.parseWarnings.join(' ')).toMatch(/addressed to store #7916/);
+    });
+
+    it('needs the vendor chosen for a produce invoice, then reads it', async () => {
+      const gm = api(app, await login(app, 'gm.collegestation@lonestarhospitality.com'));
+      const store = fx.stores['7631'];
+      await gm
+        .upload('/invoices/upload')
+        .field('storeId', store.id)
+        .attach('file', fixture('produce_order_invoice.pdf'), { filename: 'produce.pdf', contentType: 'application/pdf' })
+        .expect(400);
+      const res = await gm
+        .upload('/invoices/upload')
+        .field('storeId', store.id)
+        .field('vendorName', 'Brothers Produce')
+        .attach('file', fixture('produce_order_invoice.pdf'), { filename: 'produce.pdf', contentType: 'application/pdf' })
+        .expect(201);
+      expect(res.body).toMatchObject({ invoiceNo: '5825497', vendorName: 'Brothers Produce', type: 'INVOICE' });
+      expect(res.body.total).toBeCloseTo(336.02, 2);
+      expect(res.body.foodAmount).toBeCloseTo(336.02, 2);
+      expect(res.body.lines).toHaveLength(14);
+      expect(res.body.parseWarnings.join(' ')).not.toMatch(/not the selected store/);
+    });
+  });
+
+  it('keeps invoices in their week on the recap, and moves or removes them', async () => {
+    const acct = api(app, await login(app, USERS.accountant));
+    const gm = api(app, await login(app, USERS.gm));
+    const store = fx.stores['8615'];
+    const weekA = fx.week(50);
+    const weekB = fx.week(51);
+    const csv = 'Item #,Description,Qty Shipped,Unit Price,Ext Price\n123,Test Food,1,500.00,500.00\n';
+    const up = await gm
+      .upload('/invoices/upload')
+      .field('storeId', store.id)
+      .field('vendorName', 'McLane')
+      .field('invoiceNo', 'WEEK-TEST-1')
+      .field('date', fx.dayIn(50, 1))
+      .attach('file', Buffer.from(csv), { filename: 'w.csv', contentType: 'text/csv' })
+      .expect(201);
+    expect(up.body.weekId).toBe(weekA.id);
+    await acct.post(`/invoices/${up.body.id}/post`).expect(201);
+
+    const inA = await acct.get(`/invoices/week/${store.id}/${weekA.id}`).expect(200);
+    expect(inA.body.invoices.map((i: any) => i.id)).toContain(up.body.id);
+    expect(inA.body.totals.mclaneTotal).toBeCloseTo(500, 2);
+    let recapA = await acct.get(`/recaps/store/${store.id}/week/${weekA.id}`).expect(200);
+    expect(recapA.body.mclaneTotal).toBeCloseTo(500, 2);
+
+    // Moving a posted invoice needs a reason; it then leaves week A's recap and joins week B's.
+    await acct.post(`/invoices/${up.body.id}/week`, { weekId: weekB.id }).expect(400);
+    await acct.post(`/invoices/${up.body.id}/week`, { weekId: weekB.id, reason: 'Delivered next week' }).expect(201);
+    recapA = await acct.get(`/recaps/store/${store.id}/week/${weekA.id}`).expect(200);
+    expect(recapA.body.mclaneTotal).toBe(0);
+    const recapB = await acct.get(`/recaps/store/${store.id}/week/${weekB.id}`).expect(200);
+    expect(recapB.body.mclaneTotal).toBeCloseTo(500, 2);
+
+    // Removing it from the week takes it out of every recap; it stays in AP.
+    const removed = await acct.post(`/invoices/${up.body.id}/week`, { weekId: null, reason: 'Billing dispute' }).expect(201);
+    expect(removed.body.weekId).toBeNull();
+    const recapB2 = await acct.get(`/recaps/store/${store.id}/week/${weekB.id}`).expect(200);
+    expect(recapB2.body.mclaneTotal).toBe(0);
+    const inB = await acct.get(`/invoices/week/${store.id}/${weekB.id}`).expect(200);
+    expect(inB.body.invoices).toHaveLength(0);
+
+    // A shift manager cannot move invoices.
+    const shift = api(app, await login(app, USERS.shift));
+    await shift.post(`/invoices/${up.body.id}/week`, { weekId: weekA.id }).expect(403);
   });
 
   it('rejects files that are not invoices', async () => {

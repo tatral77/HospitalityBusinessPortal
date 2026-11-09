@@ -9,7 +9,7 @@ Decisions made while adding the platform features (November 2026), with the reas
 | 3 | **Approval limits in a table**, seeded to $100 / $1,000 / unlimited. | Matches SRS FR-1.11 out of the box while letting the Owner change limits without a deploy. Pending items keep the level they were routed to. |
 | 4 | **Void instead of delete** for approved paid outs/ins and for invoices; voided rows stay visible with who/why. | Audit trail. Deleting is still allowed for unapproved entries in an open week, as before. |
 | 5 | Uploaded invoices start as **`UPLOADED` and do not count** until posted; manual invoices stay `POSTED` immediately. | Parsed PDFs can be wrong; a person confirms totals before they hit the recap. Existing manual entry behaves exactly as before. |
-| 6 | PDF parsing uses text extraction + line patterns (McLane/produce layouts) and **always lists warnings**; CSV import is supported as a reliable alternative. Scanned PDFs are rejected with a clear message. | No OCR service dependency; the review step catches parser misses. |
+| 6 | **McLane and produce PDFs use the parsers from the previous HospitalityWebSite app**, read with Poppler's `pdftotext -layout` and tested against its real invoices to the cent. McLane totals and the food split come from the GL summary, not the line items. Other vendors use a generic reader; every upload stops for review with warnings. | The previous app had already proven these layouts; Node PDF libraries scramble McLane's columns. |
 | 7 | Files stored on **local disk outside the web root**, served only through an authenticated, store-checked endpoint. `StorageService` is the only class that touches the disk. | Simple for a single-server deployment; swapping to S3/Azure Blob later changes one class. |
 | 8 | Email via SMTP **only when `SMTP_HOST` is set**; otherwise in-app only. Email is sent for Director/Owner-level approvals, not every GM-level item. | Works in dev without a mail server; avoids flooding managers. Mail failures never block the action. |
 | 9 | Reports return one shape (`columns` + `rows` + `totals`) used for screen, CSV and XLSX. Text cells starting with `= + - @` are prefixed with `'`. | One implementation per report; prevents spreadsheet formula injection. |
@@ -19,6 +19,7 @@ Decisions made while adding the platform features (November 2026), with the reas
 | 13 | E2E tests run against a **separate `dennys_ops_test` schema** rebuilt each run. | Tests can create and change data freely without touching development or production data. |
 | 14 | New screens added as **portal tabs and admin sub-sections in the existing visual style**, with `?tab=` links, instead of re-architecting the portal into separate routes. | Keeps the existing look and every current workflow intact; tabs are now linkable from notifications and bookmarks. |
 | 15 | Prisma CLI runs through `scripts/prisma.js`, which builds `DATABASE_URL` from `DB_*` variables. | The password never has to be written into a file. |
+| 16 | Invoices belong to the **Denny's week of their delivery date** and can be moved or removed from a week (with a reason once posted) instead of being voided. | A delivery can arrive after the invoice date, and disputed invoices must leave the recap without losing the record. |
 
 ## Out of scope for this change
 

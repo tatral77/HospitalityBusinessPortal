@@ -1,12 +1,17 @@
 # Guide — Accountant
 
 ## Vendor invoices (Accounts Payable tab)
-1. **Upload invoice** — choose the store and drop the McLane or produce PDF (or a CSV export). The invoice number, date, total and item lines are read automatically and matched to the order guide.
+1. **Upload invoice** — choose the store and drop the PDF (or a CSV export).
+   - **McLane** invoices and credit memos are recognized automatically. The total and the food / non-food split come from McLane's GL summary, which is shown on the invoice.
+   - **Produce** invoices: choose the produce vendor in the upload form — the vendor name is not printed on the PDF.
 2. Open the invoice. Check the yellow **"Check before posting"** box: unread totals, lines that are not in the order guide, or lines that do not add up to the total.
 3. Correct the header if needed (total, food portion, date, terms) and **Save changes**.
 4. **Post to recap** — only posted invoices count in the weekly recap and food cost. Posting into a locked week is refused; ask the Director to reopen it.
 5. When paid, enter the method, reference and date and **Record payment**.
 6. A wrong or duplicate invoice is **voided** with a reason; if it was posted, it is taken back out of the recap.
+
+## Invoices and weeks
+Each invoice belongs to the Denny's week of its delivery date. The **Weekly Recap** lists that week's invoices under *Vendor Invoices This Week*. If an invoice landed in the wrong week, **Move to another week** (⇄); to take it out of every recap without voiding it (for example during a billing dispute), **Remove from week** (⊖). A reason is required once an invoice is posted, and locked weeks cannot change. A removed invoice can be put back from the week picker on the invoice in Accounts Payable.
 
 Price changes over 2% against the order guide are highlighted in red on the invoice lines, with the dollar impact.
 

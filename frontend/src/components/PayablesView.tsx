@@ -301,8 +301,9 @@ function UploadModal({
     <Modal title="Upload vendor invoice" onClose={onClose}>
       <form onSubmit={submit} className="space-y-3">
         <p className="text-xs text-slate-500">
-          Upload the McLane/produce invoice PDF or a CSV export. We read the invoice number, date, total and item lines and match them to the order guide.
-          Leave the fields below blank to use what is read from the file.
+          Upload the invoice PDF or a CSV export. <strong>McLane</strong> invoices and credit memos are recognized automatically, with totals and the
+          food / non-food split taken from McLane&apos;s GL summary. For <strong>produce</strong> invoices, choose the produce vendor below — the vendor
+          name is not printed on the PDF. Leave the other fields blank to use what is read from the file.
         </p>
         <Field label="Store">
           <select required value={storeId} onChange={(e) => setStoreId(e.target.value)} className={inputCls}>
@@ -373,6 +374,25 @@ function InvoiceDetail({
   const [payRef, setPayRef] = useState('');
   const [payDate, setPayDate] = useState(new Date().toISOString().slice(0, 10));
   const reason = useReasonPrompt();
+  const [weeks, setWeeks] = useState<any[]>([]);
+  const [weekChoice, setWeekChoice] = useState<string>('');
+
+  useEffect(() => {
+    apiFetch(`/master/weeks?year=${new Date().getFullYear()}`).then(setWeeks).catch(() => undefined);
+  }, []);
+  useEffect(() => {
+    setWeekChoice(inv?.weekId || '');
+  }, [inv?.weekId]);
+
+  async function changeWeek() {
+    const counts = inv.status === 'POSTED' || inv.status === 'PAID';
+    let why: string | null = '';
+    if (counts) {
+      why = await reason.ask(weekChoice ? 'Move invoice to another week' : 'Remove invoice from its week');
+      if (!why) return;
+    }
+    await act('/week', { weekId: weekChoice || null, reason: why }, weekChoice ? 'Invoice moved to the selected week.' : 'Invoice removed from its week.');
+  }
 
   async function load() {
     try {
@@ -385,6 +405,7 @@ function InvoiceDetail({
         total: data.total,
         foodAmount: data.foodAmount,
         termsDays: data.termsDays,
+        reasonCode: data.reasonCode || '',
       });
     } catch (e: any) {
       showMessage('err', e.message);
@@ -461,9 +482,77 @@ function InvoiceDetail({
             <input type="number" disabled={!editable} value={edit.termsDays ?? ''} onChange={(e) => setEdit({ ...edit, termsDays: e.target.value })} className={inputCls} />
           </Field>
         </div>
+        {inv.type === 'CREDIT' && (
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 p-3 rounded-xl bg-amber-50/60 border border-amber-200">
+            <Field label="Credit reason">
+              <select
+                disabled={!editable}
+                value={edit.reasonCode || ''}
+                onChange={(e) => setEdit({ ...edit, reasonCode: e.target.value })}
+                className={inputCls}
+              >
+                <option value="">Choose…</option>
+                {['Add On', 'Damaged', 'Refusal', 'Route Return Shortage', 'Spoilage', 'Shortage', 'Mispick'].map((r) => (
+                  <option key={r}>{r}</option>
+                ))}
+              </select>
+            </Field>
+            {inv.originalInvoiceNo && (
+              <div className="text-xs text-slate-600 self-end pb-1.5">
+                Adjusts invoice <strong className="font-mono">{inv.originalInvoiceNo}</strong>
+              </div>
+            )}
+          </div>
+        )}
+
+        {inv.glSummary?.rows?.length > 0 && (
+          <div className="border border-slate-200 rounded-xl overflow-hidden">
+            <div className="px-3 py-2 bg-slate-50 border-b border-slate-200 text-xs font-bold flex flex-wrap gap-x-4 justify-between">
+              <span>McLane GL summary</span>
+              <span className="font-semibold text-slate-600">
+                Food {fmtMoney(inv.glSummary.food)} · Non-food {fmtMoney(inv.glSummary.nonFood)} · Misc {fmtMoney(inv.glSummary.misc)}
+              </span>
+            </div>
+            <div className="max-h-48 overflow-y-auto">
+              <table className="w-full text-xs text-left">
+                <thead className="text-slate-500 uppercase">
+                  <tr>
+                    <th className="py-1.5 px-3">GL</th>
+                    <th className="py-1.5 px-3">Name</th>
+                    <th className="py-1.5 px-3 text-right">Amount</th>
+                    <th className="py-1.5 px-3 text-right">Tax</th>
+                    <th className="py-1.5 px-3 text-right">Total</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {inv.glSummary.rows.map((r: any, i: number) => (
+                    <tr key={`${r.code}-${i}`}>
+                      <td className="py-1 px-3 font-mono">{r.code}</td>
+                      <td className="py-1 px-3">{r.name || <span className="text-amber-700 font-semibold">No label</span>}</td>
+                      <td className="py-1 px-3 text-right">{fmtMoney(r.amount)}</td>
+                      <td className="py-1 px-3 text-right">{fmtMoney(r.tax)}</td>
+                      <td className="py-1 px-3 text-right font-bold">{fmtMoney(r.total)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot className="bg-slate-50 font-black border-t border-slate-200">
+                  <tr>
+                    <td className="py-1.5 px-3" colSpan={2}>Account Totals</td>
+                    <td className="py-1.5 px-3 text-right">{fmtMoney(inv.glSummary.accountTotals?.amount)}</td>
+                    <td className="py-1.5 px-3 text-right">{fmtMoney(inv.glSummary.accountTotals?.tax)}</td>
+                    <td className="py-1.5 px-3 text-right">{fmtMoney(inv.glSummary.accountTotals?.total)}</td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          </div>
+        )}
+
         <div className="text-[11px] text-slate-500 flex flex-wrap gap-x-4 gap-y-1">
           <span>Store #{inv.store?.storeNo} {inv.store?.city}</span>
-          <span>Week: {inv.week?.label || 'not on calendar'}</span>
+          {inv.customerNumber && <span>Customer #{inv.customerNumber}</span>}
+          {inv.deliveryDate && <span>Delivered {fmtDate(inv.deliveryDate)}</span>}
+          <span>Week: {inv.week?.label || 'not in any week'}</span>
           <span>Source: {inv.source.replace('_', ' ')}</span>
           {inv.reviewedAt && <span>Reviewed {fmtDate(inv.reviewedAt)}</span>}
           {inv.postedAt && <span>Posted {fmtDate(inv.postedAt)}</span>}
@@ -522,6 +611,22 @@ function InvoiceDetail({
                 <Eye className="w-3.5 h-3.5" /> {a.fileName}
               </button>
             ))}
+          </div>
+        )}
+
+        {inv.status !== 'VOID' && can(user, 'invoice.review', 'invoice.post') && (
+          <div className="flex flex-wrap items-end gap-2 p-3 rounded-xl border border-slate-200">
+            <Field label="Denny's week this invoice belongs to">
+              <select value={weekChoice} onChange={(e) => setWeekChoice(e.target.value)} className={`${inputCls} min-w-[16rem]`}>
+                <option value="">Not in any week (removed)</option>
+                {weeks.map((w) => (
+                  <option key={w.id} value={w.id}>{w.label}</option>
+                ))}
+              </select>
+            </Field>
+            <button disabled={busy || weekChoice === (inv.weekId || '')} onClick={changeWeek} className={btnGhost}>
+              {weekChoice ? 'Change week' : 'Remove from week'}
+            </button>
           </div>
         )}
 

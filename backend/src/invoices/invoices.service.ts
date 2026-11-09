@@ -12,6 +12,45 @@ import { InventoryService } from '../inventory/inventory.service';
 import { AttachmentsService, UploadedFileLike } from '../files/attachments.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { ParsedInvoice, normalizeDate, parseInvoiceCsv, parseInvoiceText } from './invoice-parser';
+import { pdfToLayoutText } from './pdf-text.util';
+import {
+  MCLANE_EXCEPTION_REASONS,
+  ParsedMcLaneInvoice,
+  looksLikeMcLane,
+  mclaneCostGroups,
+  parseMcLaneText,
+} from './mclane-parser';
+import { ParsedProduceInvoice, parseProduceText } from './produce-parser';
+
+/** One shape for every parser's result, before it is saved. */
+interface NormalizedInvoice {
+  parser: 'MCLANE' | 'PRODUCE' | 'GENERIC_PDF' | 'CSV';
+  source: 'PDF_UPLOAD' | 'CSV_UPLOAD';
+  vendorName: string | null;
+  invoiceNo: string | null;
+  date: string | null; // YYYY-MM-DD invoice date
+  deliveryDate: Date | null;
+  dueDate: Date | null;
+  termsDays: number | null;
+  poNumber: string | null;
+  customerNumber: string | null;
+  type: 'INVOICE' | 'CREDIT';
+  reasonCode: string | null;
+  originalInvoiceNo: string | null;
+  total: number | null;
+  foodAmount: number | null; // null = derive from matched lines
+  glSummary: any | null;
+  lines: {
+    vendorItemNo: string | null;
+    description: string;
+    qtyOrdered: number;
+    qtyShipped: number;
+    unitPrice: number;
+    extended: number;
+    exceptionCode: string | null;
+  }[];
+  warnings: string[];
+}
 
 // pdf-parse's index file runs a self-test when imported; load the library entry directly.
 // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -47,6 +86,93 @@ export class InvoicesService {
     vendor: { select: { id: true, name: true, termsDays: true } },
     lines: { include: { item: true } },
   };
+
+  /**
+   * Invoices that belong to one store's Denny's week, with the totals that
+   * flow into that week's recap (posted and paid invoices only).
+   */
+  async listForWeek(user: any, storeId: string, weekId: string) {
+    this.auth.assertStoreAccess(user, storeId);
+    const invoices = await this.prisma.vendorInvoice.findMany({
+      where: { storeId, weekId },
+      include: { _count: { select: { lines: true } } },
+      orderBy: [{ date: 'asc' }, { createdAt: 'asc' }],
+    });
+    const counted = invoices.filter((i) => COUNTS_IN_RECAP.includes(i.status) && i.type === 'INVOICE');
+    const isMclane = (v: string) => v.toLowerCase().includes('mclane');
+    const sum = (list: typeof invoices, f: (i: (typeof invoices)[number]) => number) =>
+      round2(list.reduce((a, i) => a + f(i), 0));
+    return {
+      invoices,
+      totals: {
+        mclaneTotal: sum(counted.filter((i) => isMclane(i.vendorName)), (i) => i.total),
+        mclaneFood: sum(counted.filter((i) => isMclane(i.vendorName)), (i) => i.foodAmount),
+        produce: sum(counted.filter((i) => !isMclane(i.vendorName)), (i) => i.foodAmount),
+        credits: sum(
+          invoices.filter((i) => COUNTS_IN_RECAP.includes(i.status) && i.type === 'CREDIT'),
+          (i) => i.total,
+        ),
+        awaitingReview: invoices.filter((i) => i.status === 'UPLOADED' || i.status === 'REVIEWED').length,
+      },
+    };
+  }
+
+  /**
+   * Move an invoice to another Denny's week, or remove it from its week
+   * (weekId = null). Posted/paid invoices are taken out of the old week's
+   * recap and added to the new one. Locked weeks cannot change.
+   */
+  async assignWeek(user: any, id: string, dto: { weekId: string | null; reason?: string }) {
+    const inv = await this.prisma.vendorInvoice.findUnique({ where: { id }, include: { week: true } });
+    if (!inv) throw new NotFoundException('Invoice not found.');
+    this.auth.assertStoreAccess(user, inv.storeId);
+    if (inv.status === 'VOID') throw new BadRequestException('A voided invoice cannot be moved.');
+    const newWeekId = dto.weekId || null;
+    if (newWeekId === inv.weekId) throw new BadRequestException('The invoice is already in that week.');
+    const counts = COUNTS_IN_RECAP.includes(inv.status);
+    if (counts && !dto.reason?.trim()) {
+      throw new BadRequestException('A reason is required to move or remove a posted invoice.');
+    }
+
+    let newWeek = null;
+    if (newWeekId) {
+      newWeek = await this.prisma.dennysWeek.findUnique({ where: { id: newWeekId } });
+      if (!newWeek) throw new NotFoundException('Week not found.');
+    }
+    if (counts) {
+      for (const wid of [inv.weekId, newWeekId].filter(Boolean) as string[]) {
+        const recap = await this.prisma.weeklyRecap.findUnique({
+          where: { storeId_weekId: { storeId: inv.storeId, weekId: wid } },
+          include: { week: true },
+        });
+        if (recap?.status === 'LOCKED') {
+          throw new BadRequestException(`${recap.week.label} is LOCKED. Reopen that week before changing its invoices.`);
+        }
+      }
+    }
+
+    await this.prisma.vendorInvoice.update({
+      where: { id },
+      data: { weekId: newWeekId, syncedToRecap: counts && !!newWeekId },
+    });
+    if (counts) {
+      const mclane = inv.vendorName.toLowerCase().includes('mclane');
+      const force = mclane ? { mclane: true } : { produce: true };
+      if (inv.weekId) await this.inventory.syncWeekInvoicesToRecap(inv.storeId, inv.weekId, user, force);
+      if (newWeekId) await this.inventory.syncWeekInvoicesToRecap(inv.storeId, newWeekId, user, force);
+    }
+    await this.audit.log({
+      actorId: user.id,
+      actorEmail: user.email,
+      actorRole: user.primaryRole,
+      objectType: 'VENDOR_INVOICE',
+      objectId: id,
+      action: newWeekId ? 'MOVE_INVOICE_WEEK' : 'REMOVE_INVOICE_FROM_WEEK',
+      oldValue: { weekId: inv.weekId, week: inv.week?.label },
+      newValue: { weekId: newWeekId, week: newWeek?.label || null, reason: dto.reason?.trim() || null },
+    });
+    return this.get(user, id);
+  }
 
   async list(user: any, q: { storeId?: string; status?: string; vendor?: string; from?: string; to?: string }) {
     const visible = this.auth.getVisibleStoreIds(user);
@@ -115,7 +241,12 @@ export class InvoicesService {
     };
   }
 
-  /** Upload a PDF or CSV invoice; it is parsed, matched to items and held for review. */
+  /**
+   * Upload a vendor invoice. McLane PDFs and produce PDFs use the dedicated
+   * parsers ported from the previous app (read with `pdftotext -layout`);
+   * other PDFs and CSV exports use the generic reader. The invoice is held
+   * as UPLOADED for review and only counts once posted.
+   */
   async upload(
     user: any,
     file: UploadedFileLike,
@@ -124,57 +255,93 @@ export class InvoicesService {
     if (!dto.storeId) throw new BadRequestException('storeId is required.');
     this.auth.assertStoreAccess(user, dto.storeId);
     this.attachments.validateFile(file);
+    const store = await this.prisma.store.findUnique({ where: { id: dto.storeId } });
+    if (!store) throw new NotFoundException('Store not found.');
 
     const isPdf = (file.mimetype || '').includes('pdf') || /\.pdf$/i.test(file.originalname);
     const isCsv = /csv|excel/.test(file.mimetype || '') || /\.csv$/i.test(file.originalname);
     if (!isPdf && !isCsv) throw new BadRequestException('Upload a PDF or CSV invoice.');
 
-    let parsed: ParsedInvoice;
+    const chosenVendor = dto.vendorName?.trim()
+      ? await this.prisma.vendor.findFirst({ where: { name: { equals: dto.vendorName.trim(), mode: 'insensitive' } } })
+      : null;
+    const chosenIsProduce =
+      chosenVendor?.type === 'PRODUCE' || /produce/i.test(dto.vendorName || '');
+
+    let inv: NormalizedInvoice;
     if (isPdf) {
-      let text = '';
+      let layoutText: string | null = null;
       try {
-        text = (await pdfParse(file.buffer)).text || '';
+        layoutText = await pdfToLayoutText(file.buffer);
       } catch (e: any) {
-        throw new BadRequestException(`Could not read the PDF: ${e?.message || 'unreadable file'}.`);
+        this.logger.warn(`pdftotext unavailable or failed (${e?.message}); falling back to the generic PDF reader.`);
       }
-      if (!text.trim()) {
+      if (layoutText !== null && !layoutText.trim()) {
         throw new BadRequestException('The PDF has no readable text (it may be a scanned image). Enter the invoice manually.');
       }
-      parsed = parseInvoiceText(text);
+      if (layoutText && looksLikeMcLane(layoutText)) {
+        inv = await this.normalizeMcLane(layoutText, store, dto.storeId, chosenVendor?.name);
+      } else if (layoutText && chosenIsProduce) {
+        inv = this.normalizeProduce(layoutText, store, chosenVendor?.name || dto.vendorName!.trim());
+      } else {
+        let text = layoutText;
+        if (text === null) {
+          try {
+            text = (await pdfParse(file.buffer)).text || '';
+          } catch (e: any) {
+            throw new BadRequestException(`Could not read the PDF: ${e?.message || 'unreadable file'}.`);
+          }
+          if (!text.trim()) {
+            throw new BadRequestException('The PDF has no readable text (it may be a scanned image). Enter the invoice manually.');
+          }
+        }
+        inv = this.normalizeGeneric(parseInvoiceText(text), 'PDF_UPLOAD');
+        if (layoutText === null) {
+          inv.warnings.push('pdftotext (Poppler) is not installed, so the basic PDF reader was used — check every field.');
+        }
+      }
     } else {
-      parsed = parseInvoiceCsv(file.buffer.toString('utf8'));
+      inv = this.normalizeGeneric(parseInvoiceCsv(file.buffer.toString('utf8')), 'CSV_UPLOAD');
     }
 
-    const vendorName = (dto.vendorName || parsed.vendorName || '').trim();
-    const invoiceNo = (dto.invoiceNo || parsed.invoiceNo || '').trim().toUpperCase();
-    const date = normalizeDate(dto.date || '') || parsed.date;
-    if (!vendorName) throw new BadRequestException('Vendor could not be detected — choose the vendor and upload again.');
+    // Fields typed on the upload form win over what was read from the file.
+    const vendorName = (dto.vendorName?.trim() ? chosenVendor?.name || dto.vendorName.trim() : inv.vendorName || '').trim();
+    const invoiceNo = (dto.invoiceNo || inv.invoiceNo || '').trim().toUpperCase();
+    const date = normalizeDate(dto.date || '') || inv.date;
+    if (!vendorName) {
+      throw new BadRequestException(
+        'The vendor could not be detected — choose the vendor and upload again (produce invoices do not print the vendor name).',
+      );
+    }
     if (!invoiceNo) throw new BadRequestException('Invoice number could not be read — enter it and upload again.');
     if (!date) throw new BadRequestException('Invoice date could not be read — enter it and upload again.');
 
     const dup = await this.prisma.vendorInvoice.findFirst({
-      where: { storeId: dto.storeId, invoiceNo, vendorName: { equals: vendorName, mode: 'insensitive' } },
+      where: { storeId: dto.storeId, invoiceNo, type: inv.type, vendorName: { equals: vendorName, mode: 'insensitive' } },
     });
     if (dup) {
-      throw new BadRequestException(`Invoice ${invoiceNo} from ${vendorName} was already recorded for this store (status ${dup.status}).`);
+      throw new BadRequestException(
+        `${inv.type === 'CREDIT' ? 'Credit memo' : 'Invoice'} ${invoiceNo} from ${vendorName} was already recorded for this store (status ${dup.status}).`,
+      );
     }
 
-    const vendor = await this.prisma.vendor.findFirst({ where: { name: { equals: vendorName, mode: 'insensitive' } } });
-    const termsDays = dto.termsDays !== undefined && dto.termsDays !== '' ? Math.max(0, Number(dto.termsDays) || 0) : vendor?.termsDays ?? 14;
+    const vendor = chosenVendor || (await this.prisma.vendor.findFirst({ where: { name: { equals: vendorName, mode: 'insensitive' } } }));
+    const termsDays =
+      dto.termsDays !== undefined && dto.termsDays !== ''
+        ? Math.max(0, Number(dto.termsDays) || 0)
+        : inv.termsDays ?? vendor?.termsDays ?? 14;
 
-    // Match lines to the item master by vendor item number.
-    const itemNos = parsed.lines.map((l) => l.vendorItemNo).filter(Boolean) as string[];
-    const items = itemNos.length
-      ? await this.prisma.item.findMany({ where: { vendorItemNo: { in: itemNos } } })
-      : [];
+    // Match lines to the order guide by vendor item number.
+    const itemNos = inv.lines.map((l) => l.vendorItemNo).filter(Boolean) as string[];
+    const items = itemNos.length ? await this.prisma.item.findMany({ where: { vendorItemNo: { in: itemNos } } }) : [];
     const itemByNo = new Map(items.map((i) => [i.vendorItemNo, i]));
-    const warnings = [...parsed.warnings];
-    let foodAmount = 0;
+    const warnings = [...inv.warnings];
+    let lineFood = 0;
     let unmatched = 0;
-    const lineData = parsed.lines.map((l) => {
+    const lineData = inv.lines.map((l) => {
       const item = l.vendorItemNo ? itemByNo.get(l.vendorItemNo) : undefined;
       if (!item) unmatched++;
-      if (!item || item.category !== 'NON_FOOD') foodAmount += l.extended;
+      if (!item || item.category !== 'NON_FOOD') lineFood += l.extended;
       return {
         itemId: item?.id || null,
         vendorItemNo: l.vendorItemNo,
@@ -183,16 +350,40 @@ export class InvoicesService {
         qtyShipped: l.qtyShipped,
         unitPrice: l.unitPrice,
         extended: l.extended,
+        exceptionCode: l.exceptionCode || null,
       };
     });
-    if (unmatched) warnings.push(`${unmatched} line(s) did not match an item in the order guide; they are counted as food.`);
+    if (unmatched && inv.foodAmount === null) {
+      warnings.push(`${unmatched} line(s) did not match an item in the order guide; they are counted as food.`);
+    }
 
-    const total = round2(parsed.total ?? 0);
+    const total = round2(inv.total ?? 0);
     if (!(total > 0)) warnings.push('Total is $0.00 — enter the correct total before posting.');
-    foodAmount = parsed.lines.length ? round2(Math.min(Math.abs(foodAmount), total)) : total;
+    // McLane: food comes from the GL summary. Others: from the matched lines, or the whole total.
+    const foodAmount =
+      inv.foodAmount !== null
+        ? round2(Math.min(Math.max(inv.foodAmount, 0), total))
+        : inv.lines.length
+          ? round2(Math.min(Math.abs(lineFood), total))
+          : total;
+
+    if (inv.type === 'CREDIT' && inv.originalInvoiceNo) {
+      const original = await this.prisma.vendorInvoice.findFirst({
+        where: { storeId: dto.storeId, invoiceNo: inv.originalInvoiceNo, type: 'INVOICE' },
+      });
+      if (!original) {
+        warnings.push(`The original invoice ${inv.originalInvoiceNo} this credit adjusts has not been recorded for this store.`);
+      }
+    }
+    if (inv.type === 'CREDIT' && !inv.reasonCode) {
+      warnings.push('Choose the credit reason (Damaged, Shortage, Mispick, ...) before posting.');
+    }
+
     const invDate = new Date(date + 'T12:00:00.000Z');
+    // The Denny's week is decided by delivery date when the invoice has one.
+    const weekDay = inv.deliveryDate ? inv.deliveryDate.toISOString().slice(0, 10) : date;
     const week = await this.prisma.dennysWeek.findFirst({
-      where: { startsAt: { lte: new Date(date + 'T23:59:59.999Z') }, endsAt: { gte: new Date(date + 'T00:00:00.000Z') } },
+      where: { startsAt: { lte: new Date(weekDay + 'T23:59:59.999Z') }, endsAt: { gte: new Date(weekDay + 'T00:00:00.000Z') } },
     });
 
     const created = await this.prisma.vendorInvoice.create({
@@ -202,20 +393,24 @@ export class InvoicesService {
         vendorName,
         vendorId: vendor?.id || null,
         invoiceNo,
-        poNumber: parsed.poNumber,
+        poNumber: inv.poNumber,
+        customerNumber: inv.customerNumber,
         date: invDate,
-        type: parsed.isCredit ? 'CREDIT' : 'INVOICE',
-        reasonCode: parsed.isCredit ? 'Shortage' : null,
+        deliveryDate: inv.deliveryDate,
+        type: inv.type,
+        reasonCode: inv.reasonCode,
+        originalInvoiceNo: inv.originalInvoiceNo,
         total,
         foodAmount,
         nonFoodAmount: round2(total - foodAmount),
         fileName: file.originalname,
         syncedToRecap: false,
         status: 'UPLOADED',
-        source: isPdf ? 'PDF_UPLOAD' : 'CSV_UPLOAD',
+        source: inv.source,
         termsDays,
-        dueDate: addDays(invDate, termsDays),
+        dueDate: inv.dueDate || addDays(invDate, termsDays),
         parseWarnings: warnings,
+        glSummary: inv.glSummary ?? undefined,
         lines: { create: lineData },
       },
       include: this.include,
@@ -229,20 +424,166 @@ export class InvoicesService {
       objectType: 'VENDOR_INVOICE',
       objectId: created.id,
       action: 'UPLOAD_INVOICE',
-      newValue: { invoiceNo, vendorName, total, lines: lineData.length, warnings },
+      newValue: { invoiceNo, vendorName, type: inv.type, total, foodAmount, parser: inv.parser, lines: lineData.length, warnings },
     });
     await this.notifications.notifyRoles(
       [Role.ACCOUNTANT],
       dto.storeId,
       {
         type: 'INVOICE_UPLOADED',
-        title: `Invoice ${invoiceNo} uploaded for review`,
-        body: `${user.name} uploaded ${vendorName} invoice ${invoiceNo} ($${total.toFixed(2)}) for #${created.store.storeNo}.${warnings.length ? ` ${warnings.length} item(s) need checking.` : ''}`,
+        title: `${inv.type === 'CREDIT' ? 'Credit memo' : 'Invoice'} ${invoiceNo} uploaded for review`,
+        body: `${user.name} uploaded ${vendorName} ${inv.type === 'CREDIT' ? 'credit memo' : 'invoice'} ${invoiceNo} ($${total.toFixed(2)}) for #${created.store.storeNo}.${warnings.length ? ` ${warnings.length} item(s) need checking.` : ''}`,
         link: '/portal?tab=PAYABLES',
       },
       { excludeUserId: user.id },
     );
     return this.get(user, created.id);
+  }
+
+  /** McLane: totals and the food/non-food split come from the Customer Account Summary. */
+  private async normalizeMcLane(text: string, store: any, storeId: string, vendorName?: string): Promise<NormalizedInvoice> {
+    let p: ParsedMcLaneInvoice;
+    try {
+      p = parseMcLaneText(text);
+    } catch (e: any) {
+      throw new BadRequestException(`Could not read this McLane invoice: ${e?.message}`);
+    }
+    const warnings: string[] = [];
+    if (p.storeUnitNumber && p.storeUnitNumber !== store.storeNo) {
+      warnings.push(`This invoice is addressed to store #${p.storeUnitNumber}, not the selected store #${store.storeNo}.`);
+    }
+    if (p.customerNumber) {
+      const accounts = await this.prisma.vendorAccount.findMany({
+        where: { storeId, vendor: { name: { contains: 'mclane', mode: 'insensitive' } } },
+      });
+      const numeric = accounts.filter((a) => /^\d+$/.test(a.accountNo));
+      if (numeric.length && !numeric.some((a) => a.accountNo === p.customerNumber)) {
+        warnings.push(`Customer number ${p.customerNumber} does not match this store's McLane account (${numeric.map((a) => a.accountNo).join(', ')}).`);
+      }
+    }
+    const glTotal = p.glSummary.reduce((s, r) => s + r.total, 0);
+    if (Math.abs(glTotal - p.accountTotals.total) > 0.02) {
+      warnings.push(`GL summary rows add up to $${glTotal.toFixed(2)} but Account Totals says $${p.accountTotals.total.toFixed(2)}.`);
+    }
+    const lineSum = p.lines.reduce((s, l) => s + l.extendedPrice, 0);
+    const glAmount = p.glSummary.reduce((s, r) => s + r.amount, 0);
+    if (Math.abs(lineSum - glAmount) > 0.02) {
+      warnings.push(
+        `Item lines add up to $${lineSum.toFixed(2)} but the GL summary's pre-tax amount is $${glAmount.toFixed(2)} — some line detail may be missing (the totals still come from the GL summary).`,
+      );
+    }
+    for (const row of p.glSummary) {
+      if (!row.name) warnings.push(`GL code ${row.code} has no label on the invoice ($${row.total.toFixed(2)}, counted as misc).`);
+    }
+    const groups = mclaneCostGroups(p.glSummary);
+    for (const code of groups.unknownCodes) {
+      if (p.glSummary.find((r) => r.code === code)?.name) {
+        warnings.push(`GL code ${code} is not a known McLane code; counted as misc.`);
+      }
+    }
+    const isCredit = p.docType === 'CREDIT_MEMO' || p.accountTotals.total < 0;
+    const exception = p.lines.find((l) => l.exceptionCode)?.exceptionCode;
+    return {
+      parser: 'MCLANE',
+      source: 'PDF_UPLOAD',
+      vendorName: vendorName || 'McLane',
+      invoiceNo: p.invoiceNumber,
+      date: p.invoiceDate.toISOString().slice(0, 10),
+      deliveryDate: p.deliveryDate,
+      dueDate: p.dueDate,
+      termsDays: p.termsDays,
+      poNumber: p.poNumber,
+      customerNumber: p.customerNumber,
+      type: isCredit ? 'CREDIT' : 'INVOICE',
+      reasonCode: isCredit ? (exception ? MCLANE_EXCEPTION_REASONS[exception] : null) : null,
+      originalInvoiceNo: p.originalInvoiceNumber,
+      total: Math.abs(p.accountTotals.total),
+      foodAmount: Math.abs(groups.food),
+      glSummary: { rows: p.glSummary, accountTotals: p.accountTotals, food: groups.food, nonFood: groups.nonFood, misc: groups.misc },
+      lines: p.lines.map((l) => {
+        const shipped = l.qtyShipped ?? 0;
+        return {
+          vendorItemNo: l.itemNumber,
+          description: l.description,
+          qtyOrdered: l.qtyOrdered ?? 0,
+          qtyShipped: shipped,
+          unitPrice: shipped ? round2(Math.abs(l.extendedPrice / shipped)) : 0,
+          extended: l.extendedPrice,
+          exceptionCode: l.exceptionCode,
+        };
+      }),
+      warnings,
+    };
+  }
+
+  /** Produce: every line is food (produce GL); the vendor comes from the upload form. */
+  private normalizeProduce(text: string, store: any, vendorName: string): NormalizedInvoice {
+    let p: ParsedProduceInvoice;
+    try {
+      p = parseProduceText(text);
+    } catch (e: any) {
+      throw new BadRequestException(`Could not read this produce invoice: ${e?.message}`);
+    }
+    const warnings: string[] = [];
+    if (p.storeUnitNumber && p.storeUnitNumber !== store.storeNo) {
+      warnings.push(`This invoice is shipped to store #${p.storeUnitNumber}, not the selected store #${store.storeNo}.`);
+    }
+    const lineSum = round2(p.lines.reduce((s, l) => s + l.extendedPrice, 0));
+    if (p.lines.length && Math.abs(lineSum - p.total) > 0.02) {
+      warnings.push(`Item lines add up to $${lineSum.toFixed(2)} but the invoice total is $${p.total.toFixed(2)}.`);
+    }
+    if (!p.lines.length) warnings.push('No item lines were recognized; only the total was read.');
+    return {
+      parser: 'PRODUCE',
+      source: 'PDF_UPLOAD',
+      vendorName,
+      invoiceNo: p.invoiceNumber,
+      date: p.deliveryDate ? p.deliveryDate.toISOString().slice(0, 10) : null,
+      deliveryDate: p.deliveryDate,
+      dueDate: null,
+      termsDays: null,
+      poNumber: p.poNumber,
+      customerNumber: p.customerNumber,
+      type: 'INVOICE',
+      reasonCode: null,
+      originalInvoiceNo: null,
+      total: p.total,
+      foodAmount: p.total,
+      glSummary: null,
+      lines: p.lines.map((l) => ({
+        vendorItemNo: l.itemNumber,
+        description: l.description,
+        qtyOrdered: l.qty,
+        qtyShipped: l.qty,
+        unitPrice: l.unitPrice,
+        extended: l.extendedPrice,
+        exceptionCode: null,
+      })),
+      warnings,
+    };
+  }
+
+  private normalizeGeneric(p: ParsedInvoice, source: 'PDF_UPLOAD' | 'CSV_UPLOAD'): NormalizedInvoice {
+    return {
+      parser: source === 'CSV_UPLOAD' ? 'CSV' : 'GENERIC_PDF',
+      source,
+      vendorName: p.vendorName,
+      invoiceNo: p.invoiceNo,
+      date: p.date,
+      deliveryDate: null,
+      dueDate: null,
+      termsDays: null,
+      poNumber: p.poNumber,
+      customerNumber: null,
+      type: p.isCredit ? 'CREDIT' : 'INVOICE',
+      reasonCode: null,
+      originalInvoiceNo: null,
+      total: p.total,
+      foodAmount: null,
+      glSummary: null,
+      lines: p.lines.map((l) => ({ ...l, exceptionCode: null })),
+      warnings: [...p.warnings],
+    };
   }
 
   /** Header edits are allowed until an invoice is posted. */

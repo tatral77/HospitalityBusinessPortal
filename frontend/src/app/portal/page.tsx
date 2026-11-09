@@ -42,6 +42,7 @@ import { apiFetch, can, clearToken, getToken, setToken } from '@/lib/api';
 import NotificationBell from '@/components/NotificationBell';
 import ApprovalsView from '@/components/ApprovalsView';
 import PayablesView from '@/components/PayablesView';
+import RecapInvoicesCard from '@/components/RecapInvoicesCard';
 import ReportsView from '@/components/ReportsView';
 import WorkforceView from '@/components/WorkforceView';
 import AdminConsoleView from '@/components/AdminConsoleView';
@@ -1881,6 +1882,21 @@ export default function PortalPage() {
                 </table>
               </div>
             </div>
+
+            {/* Vendor invoices in this Denny's week (McLane / produce) */}
+            <RecapInvoicesCard
+              user={user}
+              storeId={selectedStoreId}
+              weekId={selectedWeekId}
+              weeks={weeks}
+              recapLocked={recap.status === 'LOCKED'}
+              showMessage={showMessage}
+              onChanged={() => loadRecap(selectedStoreId, selectedWeekId)}
+              onOpenInvoice={(id) => {
+                setOpenInvoiceId(id);
+                goToTab('PAYABLES');
+              }}
+            />
 
             {/* ============================================================= */}
             {/* PAID INS LOG (FR-1.09) & DAILY CASH DEPOSITS LOG (FR-1.10)     */}
