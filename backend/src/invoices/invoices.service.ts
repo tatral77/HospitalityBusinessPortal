@@ -21,6 +21,7 @@ import {
   parseMcLaneText,
 } from './mclane-parser';
 import { ParsedProduceInvoice, parseProduceText } from './produce-parser';
+import { invoiceSign, recapBucket } from './recap-bucket';
 
 /** One shape for every parser's result, before it is saved. */
 interface NormalizedInvoice {
@@ -99,25 +100,41 @@ export class InvoicesService {
    */
   async listForWeek(user: any, storeId: string, weekId: string) {
     this.auth.assertStoreAccess(user, storeId);
-    const invoices = await this.prisma.vendorInvoice.findMany({
+    const rows = await this.prisma.vendorInvoice.findMany({
       where: { storeId, weekId },
-      include: { _count: { select: { lines: true } } },
+      include: { _count: { select: { lines: true } }, vendor: { select: { type: true } } },
       orderBy: [{ date: 'asc' }, { createdAt: 'asc' }],
     });
-    const counted = invoices.filter((i) => COUNTS_IN_RECAP.includes(i.status) && i.type === 'INVOICE');
-    const isMclane = (v: string) => v.toLowerCase().includes('mclane');
-    const sum = (list: typeof invoices, f: (i: (typeof invoices)[number]) => number) =>
-      round2(list.reduce((a, i) => a + f(i), 0));
+    // Each invoice's effect on this week's recap: McLane / Produce, signed (credits negative),
+    // or null when it does not feed the recap (not posted yet, voided, or another kind of vendor).
+    const invoices = rows.map((i) => {
+      const bucket = recapBucket(i.vendorName, i.vendor?.type);
+      const posted = COUNTS_IN_RECAP.includes(i.status);
+      const sign = invoiceSign(i.type);
+      return {
+        ...i,
+        recapBucket: bucket,
+        recapEffect:
+          posted && bucket
+            ? {
+                total: bucket === 'MCLANE' ? round2(sign * i.total) : 0,
+                food: round2(sign * i.foodAmount),
+              }
+            : null,
+      };
+    });
+    const sum = (bucket: string, f: (e: { total: number; food: number }) => number) =>
+      round2(invoices.filter((i) => i.recapBucket === bucket && i.recapEffect).reduce((a, i) => a + f(i.recapEffect!), 0));
     return {
       invoices,
       totals: {
-        mclaneTotal: sum(counted.filter((i) => isMclane(i.vendorName)), (i) => i.total),
-        mclaneFood: sum(counted.filter((i) => isMclane(i.vendorName)), (i) => i.foodAmount),
-        produce: sum(counted.filter((i) => !isMclane(i.vendorName)), (i) => i.foodAmount),
-        credits: sum(
-          invoices.filter((i) => COUNTS_IN_RECAP.includes(i.status) && i.type === 'CREDIT'),
-          (i) => i.total,
+        mclaneTotal: sum('MCLANE', (e) => e.total),
+        mclaneFood: sum('MCLANE', (e) => e.food),
+        produce: sum('PRODUCE', (e) => e.food),
+        credits: round2(
+          invoices.filter((i) => i.type === 'CREDIT' && i.recapEffect).reduce((a, i) => a + i.total, 0),
         ),
+        notInRecap: invoices.filter((i) => !i.recapBucket && i.status !== 'VOID').length,
         awaitingReview: invoices.filter((i) => i.status === 'UPLOADED' || i.status === 'REVIEWED').length,
       },
     };
@@ -162,8 +179,9 @@ export class InvoicesService {
       data: { weekId: newWeekId, syncedToRecap: counts && !!newWeekId },
     });
     if (counts) {
-      const mclane = inv.vendorName.toLowerCase().includes('mclane');
-      const force = mclane ? { mclane: true } : { produce: true };
+      const vendor = inv.vendorId ? await this.prisma.vendor.findUnique({ where: { id: inv.vendorId } }) : null;
+      const bucket = recapBucket(inv.vendorName, vendor?.type);
+      const force = bucket === 'MCLANE' ? { mclane: true } : bucket === 'PRODUCE' ? { produce: true } : {};
       if (inv.weekId) await this.inventory.syncWeekInvoicesToRecap(inv.storeId, inv.weekId, user, force);
       if (newWeekId) await this.inventory.syncWeekInvoicesToRecap(inv.storeId, newWeekId, user, force);
     }
@@ -371,13 +389,20 @@ export class InvoicesService {
     const total = round2(inv.total ?? 0);
     if (!(total > 0)) warnings.push('Total is $0.00 — enter the correct total before posting.');
     // McLane: food comes from the GL summary. Others: from the matched lines, or the whole total.
-    const foodAmount =
+    let foodAmount =
       inv.foodAmount !== null
         ? round2(Math.min(Math.max(inv.foodAmount, 0), total))
         : inv.lines.length
           ? round2(Math.min(Math.abs(lineFood), total))
           : total;
     const miscAmount = round2(inv.miscAmount || 0);
+    if (vendor && (vendor.type === 'SERVICE' || vendor.type === 'OTHER') && inv.foodAmount === null && unmatched === lineData.length) {
+      // Sanitation, repairs, telecom and similar vendors are not food purchases.
+      foodAmount = 0;
+      warnings.push(`${vendor.name} is a ${vendor.type.toLowerCase()} vendor: this invoice is tracked in Accounts Payable but does not change the weekly recap.`);
+    } else if (!recapBucket(vendorName, vendor?.type)) {
+      warnings.push(`Invoices from ${vendorName} are tracked in Accounts Payable; only McLane and produce invoices change the weekly recap.`);
+    }
     const nonFoodAmount = inv.nonFoodAmount !== null ? round2(inv.nonFoodAmount) : round2(total - foodAmount - miscAmount);
 
     if (inv.type === 'CREDIT' && inv.originalInvoiceNo) {

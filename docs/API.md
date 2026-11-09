@@ -67,7 +67,7 @@ Manual invoices entered through `POST /inventory/invoices` are created as `POSTE
 
 **Lines and totals** — every invoice line is stored with item #, description, quantities, unit of measure, unit price, extended price and, for McLane, its GL code and category (FOOD / NON_FOOD / MISC). Invoice totals are kept as `foodAmount`, `nonFoodAmount` and `miscAmount` (McLane fees, discounts and surcharges), which add up to `total`.
 
-**Weeks** — an invoice belongs to the Denny's week of its delivery date (or invoice date when there is none). Only posted/paid invoices count in that week's recap.
+**Weeks** — an invoice belongs to the Denny's week of its delivery date (or invoice date when there is none). Only posted/paid invoices count in that week's recap: McLane invoices feed McLane Total / McLane Food, produce vendors (type `PRODUCE` or "produce" in the name) feed Produce, and **credit memos subtract** from the same fields. Invoices from any other vendor stay in Accounts Payable and never change the recap; service/other vendors are also left out of the monthly food-cost purchases. `GET /invoices/week/...` returns each invoice's `recapBucket` and signed `recapEffect`.
 
 **CSV invoice format** — a header row with any of: `Item #`, `Description`, `Qty Ordered`, `Qty Shipped`, `Unit Price`, `Ext Price` (aliases accepted), optionally `Invoice #`, `Date`, `Vendor` on the first data row.
 

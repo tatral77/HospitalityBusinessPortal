@@ -22,6 +22,7 @@ Decisions made while adding the platform features (November 2026), with the reas
 | 16 | Invoices belong to the **Denny's week of their delivery date** and can be moved or removed from a week (with a reason once posted) instead of being voided. | A delivery can arrive after the invoice date, and disputed invoices must leave the recap without losing the record. |
 | 17 | McLane **line GL codes come from pairing each item row with the GL labels printed after it, in order**; where the counts differ by one or two, the pairing that makes the most GL groups add up to McLane's GL amounts wins. Invoice totals (food / non-food / misc) always come from McLane's GL summary. | McLane does not print the GL code on the item's own row. Amount-only matching produced false matches on the real invoices; label pairing reconciles 60–100% of GL groups to the cent. |
 | 18 | Receipt OCR runs **locally** (Tesseract in WebAssembly with the English model bundled), and scan results only pre-fill the paid-out form. | No receipt images go to a third-party service; a person always confirms the amount, date and nature before saving. |
+| 19 | **Only McLane and produce invoices change the weekly recap; credit memos subtract.** Other vendors stay in Accounts Payable (service/other vendors are also excluded from monthly food-cost purchases). | The recap only has McLane and Produce fields; adding a sanitation or beverage invoice to Produce misstated food cost, and posted credits were being ignored. |
 
 ## Out of scope for this change
 

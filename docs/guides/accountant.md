@@ -11,7 +11,7 @@
 6. A wrong or duplicate invoice is **voided** with a reason; if it was posted, it is taken back out of the recap.
 
 ## Invoices and weeks
-Each invoice belongs to the Denny's week of its delivery date. The **Weekly Recap** lists that week's invoices under *Vendor Invoices This Week*. If an invoice landed in the wrong week, **Move to another week** (⇄); to take it out of every recap without voiding it (for example during a billing dispute), **Remove from week** (⊖). A reason is required once an invoice is posted, and locked weeks cannot change. A removed invoice can be put back from the week picker on the invoice in Accounts Payable.
+Each invoice belongs to the Denny's week of its delivery date. Once **posted**, McLane invoices make up the week's McLane Total and McLane Food, produce invoices make up Produce, and **credit memos reduce** them. Invoices from other vendors (Ecolab, NuCO2, Coca-Cola, repairs, ...) are tracked in Accounts Payable but never change the weekly recap; the *Effect on recap* column shows exactly what each invoice contributes. The **Weekly Recap** lists that week's invoices under *Vendor Invoices This Week*. If an invoice landed in the wrong week, **Move to another week** (⇄); to take it out of every recap without voiding it (for example during a billing dispute), **Remove from week** (⊖). A reason is required once an invoice is posted, and locked weeks cannot change. A removed invoice can be put back from the week picker on the invoice in Accounts Payable.
 
 Price changes over 2% against the order guide are highlighted in red on the invoice lines, with the dollar impact.
 

@@ -255,6 +255,63 @@ describe('Accounts payable lifecycle and reports', () => {
       .expect(400);
   });
 
+  it('subtracts credit memos from their week and keeps other vendors out of the recap', async () => {
+    const acct = api(app, await login(app, USERS.accountant));
+    const store = fx.stores['9318'];
+    const week = fx.week(52);
+    const day = fx.dayIn(52, 1);
+    const upload = (vendorName: string, invoiceNo: string, amount: number) =>
+      acct
+        .upload('/invoices/upload')
+        .field('storeId', store.id)
+        .field('vendorName', vendorName)
+        .field('invoiceNo', invoiceNo)
+        .field('date', day)
+        .attach('file', Buffer.from(`Item #,Description,Qty Shipped,Unit Price,Ext Price\n999001,Line,1,${amount.toFixed(2)},${amount.toFixed(2)}\n`), {
+          filename: 'i.csv',
+          contentType: 'text/csv',
+        })
+        .expect(201);
+
+    const mcl = await upload('McLane', 'CR-TEST-INV', 600);
+    await acct.post(`/invoices/${mcl.body.id}/post`).expect(201);
+    const produce = await upload('Brothers Produce', 'CR-TEST-PRO', 250);
+    await acct.post(`/invoices/${produce.body.id}/post`).expect(201);
+    const ecolab = await upload('Ecolab', 'CR-TEST-ECO', 180);
+    expect(ecolab.body.foodAmount).toBe(0);
+    expect(ecolab.body.parseWarnings.join(' ')).toMatch(/does not change the weekly recap/);
+    await acct.post(`/invoices/${ecolab.body.id}/post`).expect(201);
+
+    let recap = await acct.get(`/recaps/store/${store.id}/week/${week.id}`).expect(200);
+    expect(recap.body.mclaneTotal).toBeCloseTo(600, 2);
+    expect(recap.body.produce).toBeCloseTo(250, 2); // Ecolab did not land in Produce
+
+    // A McLane credit memo entered manually (posted immediately) reduces the same week.
+    await acct
+      .post('/inventory/invoices', {
+        storeId: store.id,
+        vendorName: 'McLane Foodservice',
+        invoiceNo: 'CR-TEST-CM',
+        date: day,
+        type: 'CREDIT',
+        reasonCode: 'Damaged',
+        total: 100,
+        foodAmount: 100,
+      })
+      .expect(201);
+    recap = await acct.get(`/recaps/store/${store.id}/week/${week.id}`).expect(200);
+    expect(recap.body.mclaneTotal).toBeCloseTo(500, 2);
+    expect(recap.body.mclaneFood).toBeCloseTo(500, 2);
+
+    const list = await acct.get(`/invoices/week/${store.id}/${week.id}`).expect(200);
+    expect(list.body.totals).toMatchObject({ mclaneTotal: 500, mclaneFood: 500, produce: 250, credits: 100, notInRecap: 1 });
+    const eco = list.body.invoices.find((i: any) => i.invoiceNo === 'CR-TEST-ECO');
+    expect(eco.recapBucket).toBeNull();
+    expect(eco.recapEffect).toBeNull();
+    const cm = list.body.invoices.find((i: any) => i.invoiceNo === 'CR-TEST-CM');
+    expect(cm.recapEffect).toEqual({ total: -100, food: -100 });
+  });
+
   it('rejects files that are not invoices', async () => {
     const gm = api(app, await login(app, USERS.gm));
     await gm

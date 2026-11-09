@@ -8,6 +8,7 @@ import { ApprovalDecision, ApprovalLevel, Role } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { AuthService } from '../auth/auth.service';
+import { countsInFoodCost, invoiceSign, recapBucket } from '../invoices/recap-bucket';
 
 function round2(n: number): number {
   return Math.round((n + Number.EPSILON) * 100) / 100;
@@ -369,28 +370,30 @@ export class InventoryService {
   ) {
     const allInvoices = await this.prisma.vendorInvoice.findMany({
       where: { storeId, weekId },
+      include: { vendor: { select: { type: true } } },
     });
     // Only posted (or paid) invoices count; uploads awaiting review and voided ones do not.
+    // McLane invoices feed McLane Total / Food, produce vendors feed Produce, other vendors
+    // stay in Accounts Payable only. Credit memos subtract from their week.
+    const bucketOf = (i: (typeof allInvoices)[number]) => recapBucket(i.vendorName, i.vendor?.type);
     const invoices = allInvoices.filter((i) => i.status === 'POSTED' || i.status === 'PAID');
-    const isMclaneInv = (i: { vendorName: string }) => i.vendorName.toLowerCase().includes('mclane');
     const touchedByWorkflow = (i: { source: string; status: string }) =>
-      i.source !== 'MANUAL' || i.status === 'VOID';
-    const hadMclane = !!force.mclane || allInvoices.some((i) => isMclaneInv(i) && touchedByWorkflow(i));
-    const hadProduce = !!force.produce || allInvoices.some((i) => !isMclaneInv(i) && touchedByWorkflow(i));
+      i.source !== 'MANUAL' || i.status === 'VOID' || i.status === 'POSTED' || i.status === 'PAID';
+    const hadMclane = !!force.mclane || allInvoices.some((i) => bucketOf(i) === 'MCLANE' && touchedByWorkflow(i));
+    const hadProduce = !!force.produce || allInvoices.some((i) => bucketOf(i) === 'PRODUCE' && touchedByWorkflow(i));
 
     let mclaneTotal = 0;
     let mclaneFood = 0;
     let produce = 0;
 
     for (const inv of invoices) {
-      const isMclane = inv.vendorName.toLowerCase().includes('mclane');
-      if (inv.type === 'INVOICE') {
-        if (isMclane) {
-          mclaneTotal = round2(mclaneTotal + inv.total);
-          mclaneFood = round2(mclaneFood + inv.foodAmount);
-        } else {
-          produce = round2(produce + inv.foodAmount);
-        }
+      const sign = invoiceSign(inv.type);
+      const bucket = bucketOf(inv);
+      if (bucket === 'MCLANE') {
+        mclaneTotal = round2(mclaneTotal + sign * inv.total);
+        mclaneFood = round2(mclaneFood + sign * inv.foodAmount);
+      } else if (bucket === 'PRODUCE') {
+        produce = round2(produce + sign * inv.foodAmount);
       }
     }
 
@@ -408,8 +411,8 @@ export class InventoryService {
         data: {
           // Overwrite when invoices exist; when uploads/voids touched the vendor, write
           // the (possibly zero) total so a voided invoice no longer counts.
-          ...(mclaneTotal > 0 || hadMclane ? { mclaneTotal, mclaneFood } : {}),
-          ...(produce > 0 || hadProduce ? { produce } : {}),
+          ...(mclaneTotal !== 0 || hadMclane ? { mclaneTotal, mclaneFood } : {}),
+          ...(produce !== 0 || hadProduce ? { produce } : {}),
         },
       });
     }
@@ -599,6 +602,7 @@ export class InventoryService {
           date: { gte: startOfMonth, lte: endOfMonth },
           status: { in: ['POSTED', 'PAID'] },
         },
+        include: { vendor: { select: { type: true } } },
       }),
       this.prisma.paidOut.findMany({
         where: {
@@ -621,6 +625,8 @@ export class InventoryService {
     let invoiceDerivedNetFood = 0;
     let invoiceDerivedNonFood = 0;
     for (const inv of monthInvoices) {
+      // Service / other vendors (sanitation, repairs, telecom) are not food-cost purchases.
+      if (!countsInFoodCost(inv.vendorName, inv.vendor?.type)) continue;
       if (inv.type === 'INVOICE') {
         invoiceDerivedNetFood = round2(invoiceDerivedNetFood + inv.foodAmount);
         invoiceDerivedNonFood = round2(invoiceDerivedNonFood + inv.nonFoodAmount);

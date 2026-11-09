@@ -82,8 +82,9 @@ export default function RecapInvoicesCard({
             <FileText className="w-4 h-4 text-amber-500" /> Vendor Invoices This Week
           </h3>
           <p className="text-xs text-slate-500">
-            Invoices are placed in the Denny&apos;s week of their delivery (or invoice) date. Posted and paid invoices make up McLane Total, McLane
-            Food and Produce above; uploads still being reviewed do not count yet.
+            Invoices are placed in the Denny&apos;s week of their delivery (or invoice) date. Posted McLane invoices make up McLane Total and McLane
+            Food, posted produce invoices make up Produce, and credit memos reduce them. Uploads still being reviewed, and invoices from other
+            vendors (sanitation, repairs, beverages, ...), do not change the recap.
           </p>
         </div>
         {t && (
@@ -91,7 +92,8 @@ export default function RecapInvoicesCard({
             <span className="px-2 py-1 rounded bg-slate-100">McLane {fmtMoney(t.mclaneTotal)}</span>
             <span className="px-2 py-1 rounded bg-slate-100">McLane food {fmtMoney(t.mclaneFood)}</span>
             <span className="px-2 py-1 rounded bg-slate-100">Produce {fmtMoney(t.produce)}</span>
-            {t.credits > 0 && <span className="px-2 py-1 rounded bg-amber-100 text-amber-900">Credits {fmtMoney(t.credits)}</span>}
+            {t.credits > 0 && <span className="px-2 py-1 rounded bg-amber-100 text-amber-900">Credits −{fmtMoney(t.credits)}</span>}
+            {t.notInRecap > 0 && <span className="px-2 py-1 rounded bg-slate-100 text-slate-500">{t.notInRecap} not in recap</span>}
             {t.awaitingReview > 0 && (
               <span className="px-2 py-1 rounded bg-amber-100 text-amber-900">{t.awaitingReview} awaiting review</span>
             )}
@@ -110,14 +112,25 @@ export default function RecapInvoicesCard({
               <th className="py-2 px-2 text-right">Total</th>
               <th className="py-2 px-2 text-right">Food</th>
               <th className="py-2 px-2">Status</th>
+              <th className="py-2 px-2">Effect on recap</th>
               <th className="py-2 px-2 text-right no-print"></th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-200">
-            {!data && <EmptyRow cols={8} text="Loading…" />}
-            {data && data.invoices.length === 0 && <EmptyRow cols={8} text="No vendor invoices are in this week." />}
+            {!data && <EmptyRow cols={9} text="Loading…" />}
+            {data && data.invoices.length === 0 && <EmptyRow cols={9} text="No vendor invoices are in this week." />}
             {data?.invoices.map((inv: any) => {
-              const counts = (inv.status === 'POSTED' || inv.status === 'PAID') && inv.type === 'INVOICE';
+              const counts = !!inv.recapEffect;
+              const e = inv.recapEffect;
+              const effect = e
+                ? inv.recapBucket === 'MCLANE'
+                  ? `McLane ${e.total < 0 ? '−' : '+'}${fmtMoney(Math.abs(e.total))} (food ${e.food < 0 ? '−' : '+'}${fmtMoney(Math.abs(e.food))})`
+                  : `Produce ${e.food < 0 ? '−' : '+'}${fmtMoney(Math.abs(e.food))}`
+                : inv.status === 'VOID'
+                  ? 'Voided'
+                  : !inv.recapBucket
+                    ? 'Not in recap (other vendor)'
+                    : 'Counts once posted';
               return (
                 <tr key={inv.id} className={inv.status === 'VOID' ? 'opacity-50' : ''}>
                   <td className="py-2 px-2 whitespace-nowrap">{fmtDate(inv.deliveryDate || inv.date)}</td>
@@ -127,6 +140,9 @@ export default function RecapInvoicesCard({
                   <td className={`py-2 px-2 text-right font-bold ${counts ? '' : 'text-slate-400'}`}>{fmtMoney(inv.total)}</td>
                   <td className={`py-2 px-2 text-right ${counts ? '' : 'text-slate-400'}`}>{fmtMoney(inv.foodAmount)}</td>
                   <td className="py-2 px-2"><StatusBadge status={inv.status} /></td>
+                  <td className={`py-2 px-2 whitespace-nowrap ${e ? (e.total < 0 || e.food < 0 ? 'text-amber-800 font-semibold' : 'text-slate-800 font-semibold') : 'text-slate-400'}`}>
+                    {effect}
+                  </td>
                   <td className="py-2 px-2 text-right whitespace-nowrap no-print space-x-1">
                     <button onClick={() => onOpenInvoice(inv.id)} className="p-1 text-slate-400 hover:text-slate-900" title="Open invoice">
                       <ExternalLink className="w-3.5 h-3.5 inline" />
