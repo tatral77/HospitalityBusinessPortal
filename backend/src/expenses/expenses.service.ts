@@ -8,6 +8,8 @@ import { ApprovalDecision, ApprovalLevel, ExpenseStatus, Role } from '@prisma/cl
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { AuthService } from '../auth/auth.service';
+import { ApprovalRulesService } from '../master-data/approval-rules.service';
+import { NotificationsService } from '../notifications/notifications.service';
 
 @Injectable()
 export class ExpensesService {
@@ -15,6 +17,8 @@ export class ExpensesService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly auth: AuthService,
+    private readonly approvalRules: ApprovalRulesService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   async listExpenses(user: any, storeId?: string) {
@@ -61,13 +65,8 @@ export class ExpensesService {
       throw new BadRequestException('Expense amount must be greater than $0.00.');
     }
 
-    // Base level from FR-1.11
-    let requiredLevel: ApprovalLevel =
-      amount <= 100
-        ? ApprovalLevel.GM
-        : amount <= 1000
-          ? ApprovalLevel.DIR_OPS
-          : ApprovalLevel.OWNER;
+    // Base level from FR-1.11, using the configurable approval limits
+    let requiredLevel: ApprovalLevel = await this.approvalRules.levelFor('EXPENSE_REQUEST', amount);
 
     // FR-1.24: "No one approves their own request; it goes to the next level up.
     // A requester who is the Owner is logged as owner-approved with a note."
@@ -127,6 +126,20 @@ export class ExpensesService {
       action: isOwnerSelfAppr ? 'CREATE_AND_OWNER_APPROVE' : 'SUBMIT_EXPENSE',
       newValue: created,
     });
+
+    if (status === ExpenseStatus.SUBMITTED) {
+      await this.notifications.notifyApprovers(
+        requiredLevel,
+        dto.storeId,
+        {
+          type: 'EXPENSE_PENDING',
+          title: `Expense $${amount.toFixed(2)} needs approval`,
+          body: `${user.name} requested $${amount.toFixed(2)} for ${created.vendor} (${created.category}) at #${created.store.storeNo}: ${created.description}`,
+          link: '/portal?tab=APPROVALS',
+        },
+        user.id,
+      );
+    }
 
     return created;
   }
@@ -221,6 +234,26 @@ export class ExpensesService {
       oldValue: { status: exp.status },
       newValue: { status: newStatus, comment: updated.approvalComment },
     });
+
+    await this.notifications.notifyUsers(
+      [exp.requesterId],
+      {
+        type: 'EXPENSE_DECIDED',
+        title: `Expense $${exp.amount.toFixed(2)} ${newStatus.toLowerCase()}`,
+        body: `${user.name} ${newStatus.toLowerCase()} your expense request for ${exp.vendor}.${updated.approvalComment ? ' Comment: ' + updated.approvalComment : ''}`,
+        link: '/portal?tab=EXPENSES',
+        storeId: exp.storeId,
+      },
+      { excludeUserId: user.id },
+    );
+    if (newStatus === ExpenseStatus.APPROVED) {
+      await this.notifications.notifyRoles([Role.ACCOUNTANT], exp.storeId, {
+        type: 'EXPENSE_READY_TO_PAY',
+        title: `Approved expense ready to pay: $${exp.amount.toFixed(2)}`,
+        body: `${exp.vendor} — ${exp.description} (#${updated.store.storeNo}).`,
+        link: '/portal?tab=EXPENSES',
+      });
+    }
 
     return updated;
   }

@@ -307,10 +307,22 @@ export class InventoryService {
       }
     }
 
+    const vendor = await this.prisma.vendor.findFirst({
+      where: { name: { equals: dto.vendorName, mode: 'insensitive' } },
+    });
+    const termsDays = vendor?.termsDays ?? 14;
+
     const created = await this.prisma.vendorInvoice.create({
       data: {
         storeId: dto.storeId,
         weekId,
+        vendorId: vendor?.id || null,
+        status: 'POSTED',
+        source: 'MANUAL',
+        termsDays,
+        dueDate: new Date(invDate.getTime() + termsDays * 86400000),
+        postedById: user.id,
+        postedAt: new Date(),
         vendorName: dto.vendorName,
         invoiceNo: dto.invoiceNo.trim(),
         poNumber: dto.poNumber?.trim() || null,
@@ -345,9 +357,16 @@ export class InventoryService {
   }
 
   async syncWeekInvoicesToRecap(storeId: string, weekId: string, user: any) {
-    const invoices = await this.prisma.vendorInvoice.findMany({
+    const allInvoices = await this.prisma.vendorInvoice.findMany({
       where: { storeId, weekId },
     });
+    // Only posted (or paid) invoices count; uploads awaiting review and voided ones do not.
+    const invoices = allInvoices.filter((i) => i.status === 'POSTED' || i.status === 'PAID');
+    const isMclaneInv = (i: { vendorName: string }) => i.vendorName.toLowerCase().includes('mclane');
+    const touchedByWorkflow = (i: { source: string; status: string }) =>
+      i.source !== 'MANUAL' || i.status === 'VOID';
+    const hadMclane = allInvoices.some((i) => isMclaneInv(i) && touchedByWorkflow(i));
+    const hadProduce = allInvoices.some((i) => !isMclaneInv(i) && touchedByWorkflow(i));
 
     let mclaneTotal = 0;
     let mclaneFood = 0;
@@ -373,8 +392,10 @@ export class InventoryService {
       await this.prisma.weeklyRecap.update({
         where: { id: existingRecap.id },
         data: {
-          ...(mclaneTotal > 0 ? { mclaneTotal, mclaneFood } : {}),
-          ...(produce > 0 ? { produce } : {}),
+          // Overwrite when invoices exist; when uploads/voids touched the vendor, write
+          // the (possibly zero) total so a voided invoice no longer counts.
+          ...(mclaneTotal > 0 || hadMclane ? { mclaneTotal, mclaneFood } : {}),
+          ...(produce > 0 || hadProduce ? { produce } : {}),
         },
       });
     }
@@ -476,6 +497,27 @@ export class InventoryService {
     });
     if (!count) throw new NotFoundException('Inventory count not found');
 
+    // A closed (LOCKED) month is frozen: show its stored figures, never recompute or overwrite them.
+    // Recomputing would replace the closing value next month carries over as its opening value.
+    if (count.status === 'LOCKED') {
+      const byLocation: Record<string, number> = {};
+      const bySubLocation: Record<string, number> = {};
+      for (const line of count.lines) {
+        byLocation[line.location] = round2((byLocation[line.location] || 0) + line.value);
+        const key = line.subLocation ? `${line.location} › ${line.subLocation}` : line.location;
+        bySubLocation[key] = round2((bySubLocation[key] || 0) + line.value);
+      }
+      return {
+        ...count,
+        byLocation,
+        bySubLocation,
+        effectiveOpening: count.openingOverride ?? count.openingValue,
+        effectiveSales: count.netSalesOverride ?? count.monthlySales,
+        grandTotalClosing: round2(count.closingValue + count.closingNonFoodValue),
+        invoiceDerivedNetFood: null,
+      };
+    }
+
     const prevYear = count.month === 1 ? count.year - 1 : count.year;
     const prevMonth = count.month === 1 ? 12 : count.month - 1;
     const priorCount =
@@ -541,6 +583,7 @@ export class InventoryService {
         where: {
           storeId: count.storeId,
           date: { gte: startOfMonth, lte: endOfMonth },
+          status: { in: ['POSTED', 'PAID'] },
         },
       }),
       this.prisma.paidOut.findMany({
@@ -548,6 +591,7 @@ export class InventoryService {
           storeId: count.storeId,
           date: { gte: startOfMonth, lte: endOfMonth },
           nature: { affectsFoodCost: true },
+          voidedAt: null,
         },
       }),
       this.prisma.paidIn.findMany({
@@ -555,6 +599,7 @@ export class InventoryService {
           storeId: count.storeId,
           date: { gte: startOfMonth, lte: endOfMonth },
           nature: { affectsFoodCost: true },
+          voidedAt: null,
         },
       }),
     ]);
@@ -585,11 +630,20 @@ export class InventoryService {
     // FR-2.12 & Section 13.3:
     // Cost of Food Used = Opening + Net Food Purchases - Closing
     // Monthly Food Cost % = Cost of Food Used / Monthly Sales
-    const costOfFoodUsed = round2(count.openingValue + netFoodPurchases - closingFoodValue);
+    // Overrides (with a recorded reason) replace the carried-over opening value and the sales figure.
+    const effectiveOpening =
+      count.openingOverride !== null && count.openingOverride !== undefined
+        ? count.openingOverride
+        : count.openingValue;
+    const effectiveSales =
+      count.netSalesOverride !== null && count.netSalesOverride !== undefined
+        ? count.netSalesOverride
+        : count.monthlySales;
+    const costOfFoodUsed = round2(effectiveOpening + netFoodPurchases - closingFoodValue);
     const foodCostPct =
-      count.monthlySales > 0 ? round2((costOfFoodUsed / count.monthlySales) * 100) : 0;
+      effectiveSales > 0 ? round2((costOfFoodUsed / effectiveSales) * 100) : 0;
     const nonFoodPct =
-      count.monthlySales > 0 ? round2((netNonFoodPurchases / count.monthlySales) * 100) : 0;
+      effectiveSales > 0 ? round2((netNonFoodPurchases / effectiveSales) * 100) : 0;
 
     // FR-2.13: Warn if food cost % moves more than 2 points from last month
     if (priorCount && priorCount.foodCostPct > 0) {
@@ -634,12 +688,206 @@ export class InventoryService {
       },
     });
 
+    const bySubLocation: Record<string, number> = {};
+    for (const line of count.lines) {
+      const key = line.subLocation ? `${line.location} › ${line.subLocation}` : line.location;
+      bySubLocation[key] = round2((bySubLocation[key] || 0) + line.value);
+    }
+
     return {
       ...updated,
       byLocation,
+      bySubLocation,
+      effectiveOpening,
+      effectiveSales,
       grandTotalClosing: round2(closingFoodValue + closingNonFoodValue),
       invoiceDerivedNetFood,
     };
+  }
+
+  private assertCountEditable(count: { status: string }) {
+    if (count.status === 'LOCKED') {
+      throw new BadRequestException(
+        'This month is CLOSED. A Director, Owner or Accountant must reopen it (with a reason) before changes.',
+      );
+    }
+  }
+
+  private async lineValue(dto: { itemId: string; boxes: number; packets: number }) {
+    const item = await this.prisma.item.findUnique({ where: { id: dto.itemId } });
+    if (!item) throw new NotFoundException('Item not found.');
+    const boxes = Number(dto.boxes || 0);
+    const packets = Number(dto.packets || 0);
+    if (boxes < 0 || packets < 0 || isNaN(boxes) || isNaN(packets)) {
+      throw new BadRequestException('Count quantities cannot be negative.');
+    }
+    return { boxes, packets, ...this.computeCountLineValue(item, boxes, packets) };
+  }
+
+  /** Save many count lines in one request (whole storage area at once). Zero lines are removed. */
+  async upsertCountLinesBatch(
+    user: any,
+    countId: string,
+    lines: { itemId: string; location: string; subLocation?: string; boxes: number; packets: number }[],
+  ) {
+    const count = await this.prisma.inventoryCount.findUnique({ where: { id: countId } });
+    if (!count) throw new NotFoundException('Inventory count not found.');
+    this.auth.assertStoreAccess(user, count.storeId);
+    this.assertCountEditable(count);
+    if (!Array.isArray(lines) || lines.length === 0) throw new BadRequestException('No lines to save.');
+    if (lines.length > 1000) throw new BadRequestException('Save at most 1,000 lines at a time.');
+
+    const prepared = [];
+    for (const l of lines) {
+      if (!l.location) throw new BadRequestException('Every line needs a location.');
+      prepared.push({ ...l, subLocation: (l.subLocation || '').trim(), ...(await this.lineValue(l)) });
+    }
+    await this.prisma.$transaction(
+      prepared.map((l) => {
+        const key = {
+          countId_itemId_location_subLocation: {
+            countId,
+            itemId: l.itemId,
+            location: l.location,
+            subLocation: l.subLocation,
+          },
+        };
+        if (l.boxes === 0 && l.packets === 0) {
+          return this.prisma.inventoryCountLine.deleteMany({
+            where: { countId, itemId: l.itemId, location: l.location, subLocation: l.subLocation },
+          });
+        }
+        return this.prisma.inventoryCountLine.upsert({
+          where: key,
+          update: { boxes: l.boxes, packets: l.packets, totalCases: l.totalCases, value: l.value },
+          create: {
+            countId,
+            itemId: l.itemId,
+            location: l.location,
+            subLocation: l.subLocation,
+            boxes: l.boxes,
+            packets: l.packets,
+            totalCases: l.totalCases,
+            value: l.value,
+          },
+        });
+      }),
+    );
+    await this.audit.log({
+      actorId: user.id,
+      actorEmail: user.email,
+      actorRole: user.primaryRole,
+      objectType: 'INVENTORY_COUNT',
+      objectId: countId,
+      action: 'BATCH_SAVE_COUNT_LINES',
+      newValue: { lines: prepared.length },
+    });
+    return this.recalculateMonthlyCount(countId);
+  }
+
+  /** Override the carried-over opening value and/or the month's net sales, with a reason. */
+  async setOverrides(
+    user: any,
+    countId: string,
+    dto: {
+      openingOverride?: number | null;
+      openingOverrideReason?: string;
+      netSalesOverride?: number | null;
+      netSalesOverrideReason?: string;
+    },
+  ) {
+    const count = await this.prisma.inventoryCount.findUnique({ where: { id: countId } });
+    if (!count) throw new NotFoundException('Inventory count not found.');
+    this.auth.assertStoreAccess(user, count.storeId);
+    this.assertCountEditable(count);
+    const data: any = {};
+    if (dto.openingOverride !== undefined) {
+      if (dto.openingOverride === null) {
+        data.openingOverride = null;
+        data.openingOverrideReason = null;
+      } else {
+        const v = round2(Number(dto.openingOverride));
+        if (isNaN(v) || v < 0) throw new BadRequestException('Opening override must be zero or more.');
+        if (!dto.openingOverrideReason?.trim()) throw new BadRequestException('A reason is required for an opening override.');
+        data.openingOverride = v;
+        data.openingOverrideReason = dto.openingOverrideReason.trim();
+      }
+    }
+    if (dto.netSalesOverride !== undefined) {
+      if (dto.netSalesOverride === null) {
+        data.netSalesOverride = null;
+        data.netSalesOverrideReason = null;
+      } else {
+        const v = round2(Number(dto.netSalesOverride));
+        if (isNaN(v) || v <= 0) throw new BadRequestException('Net sales override must be greater than zero.');
+        if (!dto.netSalesOverrideReason?.trim()) throw new BadRequestException('A reason is required for a net sales override.');
+        data.netSalesOverride = v;
+        data.netSalesOverrideReason = dto.netSalesOverrideReason.trim();
+      }
+    }
+    await this.prisma.inventoryCount.update({ where: { id: countId }, data });
+    await this.audit.log({
+      actorId: user.id,
+      actorEmail: user.email,
+      actorRole: user.primaryRole,
+      objectType: 'INVENTORY_COUNT',
+      objectId: countId,
+      action: 'SET_COUNT_OVERRIDES',
+      oldValue: {
+        openingOverride: count.openingOverride,
+        netSalesOverride: count.netSalesOverride,
+      },
+      newValue: data,
+    });
+    return this.recalculateMonthlyCount(countId);
+  }
+
+  async closeCount(user: any, countId: string) {
+    const count = await this.prisma.inventoryCount.findUnique({ where: { id: countId } });
+    if (!count) throw new NotFoundException('Inventory count not found.');
+    this.auth.assertStoreAccess(user, count.storeId);
+    if (count.status === 'LOCKED') throw new BadRequestException('This month is already closed.');
+    if (count.status !== 'SUBMITTED') {
+      throw new BadRequestException('The count must be SUBMITTED (with Counted By on all areas) before it is closed.');
+    }
+    await this.prisma.inventoryCount.update({
+      where: { id: countId },
+      data: { status: 'LOCKED', closedById: user.id, closedAt: new Date() },
+    });
+    await this.audit.log({
+      actorId: user.id,
+      actorEmail: user.email,
+      actorRole: user.primaryRole,
+      objectType: 'INVENTORY_COUNT',
+      objectId: countId,
+      action: 'CLOSE_MONTHLY_COUNT',
+      oldValue: { status: count.status },
+      newValue: { status: 'LOCKED' },
+    });
+    return this.recalculateMonthlyCount(countId);
+  }
+
+  async reopenCount(user: any, countId: string, reason: string) {
+    const count = await this.prisma.inventoryCount.findUnique({ where: { id: countId } });
+    if (!count) throw new NotFoundException('Inventory count not found.');
+    this.auth.assertStoreAccess(user, count.storeId);
+    if (count.status !== 'LOCKED') throw new BadRequestException('Only a closed month can be reopened.');
+    if (!reason?.trim()) throw new BadRequestException('A reason is required to reopen a closed month.');
+    await this.prisma.inventoryCount.update({
+      where: { id: countId },
+      data: { status: 'DRAFT', reopenReason: reason.trim(), closedById: null, closedAt: null },
+    });
+    await this.audit.log({
+      actorId: user.id,
+      actorEmail: user.email,
+      actorRole: user.primaryRole,
+      objectType: 'INVENTORY_COUNT',
+      objectId: countId,
+      action: 'REOPEN_MONTHLY_COUNT',
+      oldValue: { status: count.status },
+      newValue: { status: 'DRAFT', reason: reason.trim() },
+    });
+    return this.recalculateMonthlyCount(countId);
   }
 
   async upsertCountLine(
@@ -648,6 +896,7 @@ export class InventoryService {
     dto: {
       itemId: string;
       location: string;
+      subLocation?: string;
       boxes: number;
       packets: number;
     },
@@ -655,24 +904,18 @@ export class InventoryService {
     const count = await this.prisma.inventoryCount.findUnique({ where: { id: countId } });
     if (!count) throw new NotFoundException('Inventory count not found.');
     this.auth.assertStoreAccess(user, count.storeId);
+    this.assertCountEditable(count);
 
-    const item = await this.prisma.item.findUnique({ where: { id: dto.itemId } });
-    if (!item) throw new NotFoundException('Item not found.');
-
-    const boxes = Number(dto.boxes || 0);
-    const packets = Number(dto.packets || 0);
-    if (boxes < 0 || packets < 0) {
-      throw new BadRequestException('Count quantities cannot be negative.');
-    }
-
-    const { totalCases, value } = this.computeCountLineValue(item, boxes, packets);
+    const { boxes, packets, totalCases, value } = await this.lineValue(dto);
+    const subLocation = (dto.subLocation || '').trim();
 
     await this.prisma.inventoryCountLine.upsert({
       where: {
-        countId_itemId_location: {
+        countId_itemId_location_subLocation: {
           countId,
           itemId: dto.itemId,
           location: dto.location,
+          subLocation,
         },
       },
       update: {
@@ -685,6 +928,7 @@ export class InventoryService {
         countId,
         itemId: dto.itemId,
         location: dto.location,
+        subLocation,
         boxes,
         packets,
         totalCases,
@@ -713,6 +957,10 @@ export class InventoryService {
     const count = await this.prisma.inventoryCount.findUnique({ where: { id: countId } });
     if (!count) throw new NotFoundException('Inventory count not found.');
     this.auth.assertStoreAccess(user, count.storeId);
+    this.assertCountEditable(count);
+    if (dto.status === 'LOCKED') {
+      throw new BadRequestException('Use "Close month" to lock a count.');
+    }
 
     // FR-2.13: Validate Counted By on all 4 areas before submitting
     if (dto.status === 'SUBMITTED') {

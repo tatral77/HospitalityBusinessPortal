@@ -115,6 +115,16 @@ export class RecapController {
     return this.recapService.decidePaidOutApproval(req.user, id, body);
   }
 
+  @Patch('paid-outs/:id')
+  async updatePaidOut(@Request() req: any, @Param('id') id: string, @Body() body: any) {
+    return this.recapService.updatePaidOut(req.user, id, body);
+  }
+
+  @Post('paid-outs/:id/void')
+  async voidPaidOut(@Request() req: any, @Param('id') id: string, @Body() body: { reason: string }) {
+    return this.recapService.voidPaidOut(req.user, id, body);
+  }
+
   @Delete('paid-outs/:id')
   async deletePaidOut(@Request() req: any, @Param('id') id: string) {
     return this.recapService.deletePaidOut(req.user, id);
@@ -135,6 +145,16 @@ export class RecapController {
     },
   ) {
     return this.recapService.addPaidIn(req.user, storeId, weekId, body);
+  }
+
+  @Patch('paid-ins/:id')
+  async updatePaidIn(@Request() req: any, @Param('id') id: string, @Body() body: any) {
+    return this.recapService.updatePaidIn(req.user, id, body);
+  }
+
+  @Post('paid-ins/:id/void')
+  async voidPaidIn(@Request() req: any, @Param('id') id: string, @Body() body: { reason: string }) {
+    return this.recapService.voidPaidIn(req.user, id, body);
   }
 
   @Delete('paid-ins/:id')

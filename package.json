@@ -1,0 +1,22 @@
+{
+  "name": "lonestar-dennys-operations-platform",
+  "version": "1.1.0",
+  "private": true,
+  "description": "Lone Star Hospitality — Denny's multi-store operations platform (backend + frontend)",
+  "scripts": {
+    "install:all": "npm install --prefix backend && npm install --prefix frontend",
+    "dev": "concurrently -k -n api,web -c green,blue \"npm run start:dev --prefix backend\" \"npm run dev --prefix frontend\"",
+    "build": "npm run build --prefix backend && npm run build --prefix frontend",
+    "start": "concurrently -k -n api,web -c green,blue \"npm run start:prod --prefix backend\" \"npm run start --prefix frontend\"",
+    "lint": "npm run lint --prefix backend && npm run lint --prefix frontend",
+    "test": "npm test --prefix backend",
+    "test:e2e": "npm run test:e2e --prefix backend",
+    "db:setup": "npm run db:setup --prefix backend",
+    "db:migrate": "npm run db:migrate --prefix backend",
+    "db:seed": "npm run db:seed --prefix backend",
+    "db:backup": "npm run db:backup --prefix backend"
+  },
+  "devDependencies": {
+    "concurrently": "9.1.2"
+  }
+}

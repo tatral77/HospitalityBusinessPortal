@@ -702,6 +702,13 @@ export class PayrollService {
   ) {
     this.auth.assertStoreAccess(user, dto.storeId);
 
+    const scheduleWeek = await this.prisma.scheduleWeek.findUnique({
+      where: { storeId_weekId: { storeId: dto.storeId, weekId: dto.weekId } },
+    });
+    if (scheduleWeek?.status === 'PUBLISHED') {
+      throw new BadRequestException('This schedule is published. Unpublish it before making changes.');
+    }
+
     const emp = await this.prisma.employee.findUnique({
       where: { id: dto.employeeId },
       include: { onboardingTasks: true, jobs: true },

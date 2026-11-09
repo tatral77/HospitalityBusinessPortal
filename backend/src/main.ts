@@ -9,7 +9,7 @@ async function bootstrap() {
     credentials: true,
   });
 
-  const port = Number(process.env.PORT || 4001);
+  const port = Number(process.env.PORT || 4000);
   await app.listen(port);
   console.log(`Denny's Multi-Store Operations API listening on http://localhost:${port}/api`);
 }

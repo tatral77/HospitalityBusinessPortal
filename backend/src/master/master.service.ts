@@ -14,10 +14,12 @@ export class MasterService {
 
   async listPublicStores() {
     return this.prisma.store.findMany({
+      where: { status: 'ACTIVE' },
       include: {
         entity: {
           select: { id: true, legalName: true, state: true },
         },
+        hours: { orderBy: { dayOfWeek: 'asc' } },
       },
       orderBy: { storeNo: 'asc' },
     });

@@ -8,6 +8,7 @@ import {
 } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
 import { ensureDatabaseUrl } from '../src/prisma/prisma.service';
+import { seedPlatform } from './seed-platform';
 
 ensureDatabaseUrl();
 const prisma = new PrismaClient();
@@ -2828,6 +2829,8 @@ async function main() {
       ],
     });
   }
+
+  await seedPlatform(prisma);
 
   console.log('Seed completed successfully!');
 }

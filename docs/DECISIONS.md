@@ -1,0 +1,25 @@
+# Design Decisions
+
+Decisions made while adding the platform features (November 2026), with the reasoning.
+
+| # | Decision | Why |
+|---|---|---|
+| 1 | **Permissions layered on top of the existing `Role` enum** rather than replacing it. Custom roles carry a *base role*. | Hundreds of existing checks use `primaryRole` for store visibility and approval authority (FR-1.11, FR-1.24). Keeping the enum avoided rewriting proven Phase 1–5 logic; new features use permission keys. |
+| 2 | System-role grants are written **only when the role is first created**. | Owner edits in the Role editor must survive restarts and re-seeds. New permission keys therefore have to be granted in the UI. |
+| 3 | **Approval limits in a table**, seeded to $100 / $1,000 / unlimited. | Matches SRS FR-1.11 out of the box while letting the Owner change limits without a deploy. Pending items keep the level they were routed to. |
+| 4 | **Void instead of delete** for approved paid outs/ins and for invoices; voided rows stay visible with who/why. | Audit trail. Deleting is still allowed for unapproved entries in an open week, as before. |
+| 5 | Uploaded invoices start as **`UPLOADED` and do not count** until posted; manual invoices stay `POSTED` immediately. | Parsed PDFs can be wrong; a person confirms totals before they hit the recap. Existing manual entry behaves exactly as before. |
+| 6 | PDF parsing uses text extraction + line patterns (McLane/produce layouts) and **always lists warnings**; CSV import is supported as a reliable alternative. Scanned PDFs are rejected with a clear message. | No OCR service dependency; the review step catches parser misses. |
+| 7 | Files stored on **local disk outside the web root**, served only through an authenticated, store-checked endpoint. `StorageService` is the only class that touches the disk. | Simple for a single-server deployment; swapping to S3/Azure Blob later changes one class. |
+| 8 | Email via SMTP **only when `SMTP_HOST` is set**; otherwise in-app only. Email is sent for Director/Owner-level approvals, not every GM-level item. | Works in dev without a mail server; avoids flooding managers. Mail failures never block the action. |
+| 9 | Reports return one shape (`columns` + `rows` + `totals`) used for screen, CSV and XLSX. Text cells starting with `= + - @` are prefixed with `'`. | One implementation per report; prevents spreadsheet formula injection. |
+| 10 | Schedules are **locked when published**; edits require unpublishing with a reason. | Staff rely on a published schedule; changes should be deliberate and audited. |
+| 11 | Inventory overrides (opening value, net sales) **require a reason** and are shown on screen and in the food-cost report. | Overrides change food cost %, a key KPI; they must be visible. |
+| 12 | Moved from `prisma db push` to **versioned migrations** with a `0_init` baseline marked as applied. | Safe, repeatable upgrades of a database that already holds data. |
+| 13 | E2E tests run against a **separate `dennys_ops_test` schema** rebuilt each run. | Tests can create and change data freely without touching development or production data. |
+| 14 | New screens added as **portal tabs and admin sub-sections in the existing visual style**, with `?tab=` links, instead of re-architecting the portal into separate routes. | Keeps the existing look and every current workflow intact; tabs are now linkable from notifications and bookmarks. |
+| 15 | Prisma CLI runs through `scripts/prisma.js`, which builds `DATABASE_URL` from `DB_*` variables. | The password never has to be written into a file. |
+
+## Out of scope for this change
+
+The security items flagged as critical in the gap report (real TOTP MFA, server-side sessions/logout, password reset and invites, login lockout, CORS allow-list, helmet) were **not** part of this work and remain open.

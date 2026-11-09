@@ -14,8 +14,13 @@ import {
   ArrowLeftRight,
   Trash2,
   CheckCircle2,
+  Lock,
+  Unlock,
+  SlidersHorizontal,
+  Layers,
 } from 'lucide-react';
-import { apiFetch } from '@/lib/api';
+import { apiFetch, can } from '@/lib/api';
+import { Modal, Field, inputCls, btnGhost, btnPrimary, useReasonPrompt } from './ui';
 
 function fmtCurrency(val: number | undefined | null): string {
   const n = Number(val || 0);
@@ -38,8 +43,15 @@ export default function InventoryModuleView({
   showMessage,
 }: Props) {
   const [subTab, setSubTab] = useState<'COUNT' | 'GUIDE' | 'INVOICES' | 'ORDER' | 'WASTE'>('COUNT');
-  const [month, setMonth] = useState<number>(11);
-  const [year] = useState<number>(2026);
+  const [month, setMonth] = useState<number>(new Date().getMonth() + 1);
+  const [year] = useState<number>(new Date().getFullYear());
+  const reasonPrompt = useReasonPrompt();
+  const [showOverrides, setShowOverrides] = useState(false);
+  const [ov, setOv] = useState({ openingOverride: '', openingOverrideReason: '', netSalesOverride: '', netSalesOverrideReason: '' });
+  const [lineSubLocation, setLineSubLocation] = useState<string>('');
+  const [batchArea, setBatchArea] = useState<string>('');
+  const [batchSub, setBatchSub] = useState<string>('');
+  const [batchQty, setBatchQty] = useState<Record<string, { boxes: string; packets: string }>>({});
 
   // Data states
   const [items, setItems] = useState<any[]>([]);
@@ -162,6 +174,7 @@ export default function InventoryModuleView({
         body: JSON.stringify({
           itemId: lineItemId,
           location: lineLocation,
+          subLocation: lineSubLocation,
           boxes: Number(lineBoxes),
           packets: Number(linePackets),
         }),
@@ -195,6 +208,82 @@ export default function InventoryModuleView({
           ? 'Monthly Inventory Count submitted and validated (FR-2.13)!'
           : 'Monthly Food Cost parameters updated.',
       );
+    } catch (err: any) {
+      showMessage('err', err.message);
+    }
+  }
+
+  async function handleSaveOverrides(clear = false) {
+    if (!countData) return;
+    try {
+      const body = clear
+        ? { openingOverride: null, netSalesOverride: null }
+        : {
+            ...(ov.openingOverride !== ''
+              ? { openingOverride: Number(ov.openingOverride), openingOverrideReason: ov.openingOverrideReason }
+              : {}),
+            ...(ov.netSalesOverride !== ''
+              ? { netSalesOverride: Number(ov.netSalesOverride), netSalesOverrideReason: ov.netSalesOverrideReason }
+              : {}),
+          };
+      const updated = await apiFetch(`/inventory/count/${countData.id}/overrides`, {
+        method: 'POST',
+        body: JSON.stringify(body),
+      });
+      setCountData(updated);
+      setShowOverrides(false);
+      showMessage('ok', clear ? 'Overrides cleared.' : 'Override saved and food cost recalculated.');
+    } catch (err: any) {
+      showMessage('err', err.message);
+    }
+  }
+
+  async function handleCloseMonth() {
+    if (!countData) return;
+    try {
+      setCountData(await apiFetch(`/inventory/count/${countData.id}/close`, { method: 'POST' }));
+      showMessage('ok', 'Month closed. Counts are now locked.');
+    } catch (err: any) {
+      showMessage('err', err.message);
+    }
+  }
+
+  async function handleReopenMonth() {
+    if (!countData) return;
+    const reason = await reasonPrompt.ask(`Reopen ${countData.month}/${countData.year} inventory`);
+    if (!reason) return;
+    try {
+      setCountData(
+        await apiFetch(`/inventory/count/${countData.id}/reopen`, { method: 'POST', body: JSON.stringify({ reason }) }),
+      );
+      showMessage('ok', 'Month reopened for corrections.');
+    } catch (err: any) {
+      showMessage('err', err.message);
+    }
+  }
+
+  /** Save a whole storage area in one request. Blank rows are skipped; zero removes a line. */
+  async function handleSaveBatch() {
+    if (!countData || !batchArea) return;
+    const lines = Object.entries(batchQty)
+      .filter(([, q]) => q.boxes !== '' || q.packets !== '')
+      .map(([itemId, q]) => ({
+        itemId,
+        location: batchArea,
+        subLocation: batchSub,
+        boxes: Number(q.boxes || 0),
+        packets: Number(q.packets || 0),
+      }));
+    if (lines.length === 0) {
+      showMessage('err', 'Enter at least one quantity.');
+      return;
+    }
+    try {
+      setCountData(
+        await apiFetch(`/inventory/count/${countData.id}/lines/batch`, { method: 'PUT', body: JSON.stringify({ lines }) }),
+      );
+      setBatchQty({});
+      showMessage('ok', `${lines.length} line(s) saved for ${batchArea}${batchSub ? ' › ' + batchSub : ''}.`);
     } catch (err: any) {
       showMessage('err', err.message);
     }
@@ -485,8 +574,40 @@ export default function InventoryModuleView({
               </div>
               <div className="flex items-center gap-2">
                 <span className="px-3 py-1 rounded-full bg-slate-800 border border-slate-700 text-xs font-bold text-amber-300">
-                  Status: {countData.status}
+                  Status: {countData.status === 'LOCKED' ? 'CLOSED' : countData.status}
                 </span>
+                {can(user, 'inventory.override') && countData.status !== 'LOCKED' && (
+                  <button
+                    onClick={() => {
+                      setOv({
+                        openingOverride: countData.openingOverride ?? '',
+                        openingOverrideReason: countData.openingOverrideReason || '',
+                        netSalesOverride: countData.netSalesOverride ?? '',
+                        netSalesOverrideReason: countData.netSalesOverrideReason || '',
+                      });
+                      setShowOverrides(true);
+                    }}
+                    className="no-print px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold flex items-center gap-1 border border-slate-700"
+                  >
+                    <SlidersHorizontal className="w-3.5 h-3.5" /> Overrides
+                  </button>
+                )}
+                {can(user, 'inventory.close') && countData.status === 'SUBMITTED' && (
+                  <button
+                    onClick={handleCloseMonth}
+                    className="no-print px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold flex items-center gap-1"
+                  >
+                    <Lock className="w-3.5 h-3.5" /> Close month
+                  </button>
+                )}
+                {can(user, 'inventory.close') && countData.status === 'LOCKED' && (
+                  <button
+                    onClick={handleReopenMonth}
+                    className="no-print px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold flex items-center gap-1 border border-slate-700"
+                  >
+                    <Unlock className="w-3.5 h-3.5" /> Reopen
+                  </button>
+                )}
                 <button
                   onClick={() => window.print()}
                   className="no-print px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold flex items-center gap-1 border border-slate-700"
@@ -499,13 +620,17 @@ export default function InventoryModuleView({
             <div className="grid grid-cols-2 sm:grid-cols-6 gap-4 text-xs">
               <div className="p-3.5 rounded-xl bg-slate-800/90 border border-slate-700">
                 <div className="text-slate-400 flex items-center justify-between">
-                  <span>Opening Inv (Locked)</span>
+                  <span>Opening Inv {countData.openingOverride != null ? '(Override)' : '(Locked)'}</span>
                   <span className="text-[10px] text-amber-300">FR-2.11</span>
                 </div>
                 <div className="text-lg font-black mt-1">
-                  {fmtCurrency(countData.openingValue)}
+                  {fmtCurrency(countData.effectiveOpening ?? countData.openingValue)}
                 </div>
-                <div className="text-[10px] text-slate-400">Carried from prior month closing</div>
+                <div className="text-[10px] text-slate-400">
+                  {countData.openingOverride != null
+                    ? `Override: ${countData.openingOverrideReason} (carry-over ${fmtCurrency(countData.openingValue)})`
+                    : 'Carried from prior month closing'}
+                </div>
               </div>
 
               <div className="p-3.5 rounded-xl bg-slate-800/90 border border-slate-700">
@@ -549,7 +674,11 @@ export default function InventoryModuleView({
                   onChange={(e) => setMonthlySalesInput(e.target.value)}
                   className="w-full mt-1 px-2 py-1 rounded bg-amber-400/20 border border-amber-400/50 text-white font-black text-sm"
                 />
-                <div className="text-[10px] text-slate-400 mt-0.5">DSR / Manual Monthly Sales</div>
+                <div className="text-[10px] text-slate-400 mt-0.5">
+                  {countData.netSalesOverride != null
+                    ? `Override ${fmtCurrency(countData.netSalesOverride)}: ${countData.netSalesOverrideReason}`
+                    : 'DSR / Manual Monthly Sales'}
+                </div>
               </div>
 
               <div className="p-3.5 rounded-xl bg-amber-400 text-slate-950 font-bold">
@@ -646,10 +775,105 @@ export default function InventoryModuleView({
               </div>
             </div>
 
+            {countData.status === 'LOCKED' && (
+              <div className="p-3 rounded-xl bg-slate-100 border border-slate-200 text-xs text-slate-700 flex items-center gap-2">
+                <Lock className="w-4 h-4" /> This month is closed{countData.closedAt ? ` (${String(countData.closedAt).slice(0, 10)})` : ''}. Reopen it to make corrections.
+              </div>
+            )}
+
+            {/* Whole-area batch entry */}
+            {countData.status !== 'LOCKED' && (
+              <div className="no-print p-4 rounded-xl border border-slate-200 bg-slate-50 space-y-3">
+                <div className="flex flex-wrap items-end gap-3">
+                  <div className="text-xs font-bold text-slate-900 flex items-center gap-1.5 mr-auto">
+                    <Layers className="w-4 h-4 text-amber-500" /> Count a whole area at once
+                  </div>
+                  <select
+                    value={batchArea}
+                    onChange={(e) => {
+                      setBatchArea(e.target.value);
+                      setBatchQty({});
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold"
+                  >
+                    <option value="">Choose area…</option>
+                    {['Freezer', 'Cooler', 'Dry Storage', 'Kitchen', 'Server Aisle', 'Produce'].map((a) => (
+                      <option key={a} value={a}>{a}</option>
+                    ))}
+                  </select>
+                  <input
+                    value={batchSub}
+                    onChange={(e) => setBatchSub(e.target.value)}
+                    placeholder="Sub-location (e.g. Walk-in Shelf 2)"
+                    className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs w-56"
+                  />
+                  <button type="button" onClick={handleSaveBatch} disabled={!batchArea} className={btnPrimary}>
+                    Save area
+                  </button>
+                </div>
+                {batchArea && (
+                  <div className="max-h-72 overflow-y-auto border border-slate-200 rounded-lg bg-white">
+                    <table className="w-full text-xs">
+                      <thead className="bg-slate-50 text-slate-600 uppercase sticky top-0">
+                        <tr>
+                          <th className="py-1.5 px-2 text-left">Item</th>
+                          <th className="py-1.5 px-2 text-right">On sheet</th>
+                          <th className="py-1.5 px-2 w-24">Boxes</th>
+                          <th className="py-1.5 px-2 w-24">Packets</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {items
+                          .filter((i) => i.active && (i.homeArea === batchArea || (batchArea === 'Kitchen' || batchArea === 'Server Aisle')))
+                          .map((i) => {
+                            const existing = (countData.lines || []).find(
+                              (l: any) => l.itemId === i.id && l.location === batchArea && (l.subLocation || '') === batchSub.trim(),
+                            );
+                            const q = batchQty[i.id] || { boxes: '', packets: '' };
+                            return (
+                              <tr key={i.id}>
+                                <td className="py-1 px-2">
+                                  <span className="font-mono text-slate-400 mr-1">{i.vendorItemNo}</span>
+                                  {i.description}
+                                </td>
+                                <td className="py-1 px-2 text-right text-slate-500">
+                                  {existing ? `${existing.boxes} / ${existing.packets}` : '—'}
+                                </td>
+                                <td className="py-1 px-2">
+                                  <input
+                                    type="number"
+                                    step="0.25"
+                                    min={0}
+                                    value={q.boxes}
+                                    onChange={(e) => setBatchQty({ ...batchQty, [i.id]: { ...q, boxes: e.target.value } })}
+                                    className="w-full px-1.5 py-1 rounded border border-amber-300 text-xs font-bold"
+                                  />
+                                </td>
+                                <td className="py-1 px-2">
+                                  <input
+                                    type="number"
+                                    step="1"
+                                    min={0}
+                                    value={q.packets}
+                                    onChange={(e) => setBatchQty({ ...batchQty, [i.id]: { ...q, packets: e.target.value } })}
+                                    className="w-full px-1.5 py-1 rounded border border-amber-300 text-xs font-bold"
+                                  />
+                                </td>
+                              </tr>
+                            );
+                          })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            )}
+
             {/* Yellow-Cell Count Entry Form */}
+            {countData.status !== 'LOCKED' && (
             <form
               onSubmit={handleSaveCountLine}
-              className="no-print grid sm:grid-cols-5 gap-3 p-4 rounded-xl bg-amber-50 border border-amber-200"
+              className="no-print grid sm:grid-cols-6 gap-3 p-4 rounded-xl bg-amber-50 border border-amber-200"
             >
               <div className="sm:col-span-2">
                 <label className="block text-[11px] font-bold text-slate-700 mb-1">
@@ -686,6 +910,16 @@ export default function InventoryModuleView({
                   <option value="Server Aisle">Server Aisle</option>
                   <option value="Produce">Produce Walk-In</option>
                 </select>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 mb-1">Sub-location</label>
+                <input
+                  value={lineSubLocation}
+                  onChange={(e) => setLineSubLocation(e.target.value)}
+                  placeholder="Optional"
+                  className="w-full px-2.5 py-2 rounded-lg border border-amber-300 bg-white text-xs"
+                />
               </div>
 
               <div>
@@ -728,6 +962,7 @@ export default function InventoryModuleView({
                 </button>
               </div>
             </form>
+            )}
 
             {/* Count Lines Table */}
             <div className="overflow-x-auto">
@@ -748,7 +983,10 @@ export default function InventoryModuleView({
                 <tbody className="divide-y divide-slate-200">
                   {filteredLines.map((l: any) => (
                     <tr key={l.id} className="hover:bg-slate-50">
-                      <td className="py-2.5 px-3 font-semibold">{l.location}</td>
+                      <td className="py-2.5 px-3 font-semibold">
+                        {l.location}
+                        {l.subLocation && <div className="text-[10px] font-normal text-slate-500">{l.subLocation}</div>}
+                      </td>
                       <td className="py-2.5 px-3 font-mono">{l.item?.vendorItemNo}</td>
                       <td className="py-2.5 px-3 font-bold text-slate-900">
                         {l.item?.description}
@@ -824,7 +1062,8 @@ export default function InventoryModuleView({
               </div>
               <button
                 onClick={() => handleSaveCountHeader('SUBMITTED')}
-                className="no-print py-2 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow"
+                disabled={countData.status === 'LOCKED'}
+                className="no-print py-2 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow disabled:opacity-40"
               >
                 Submit Monthly Count (FR-2.13)
               </button>
@@ -832,6 +1071,39 @@ export default function InventoryModuleView({
           </div>
         </div>
       )}
+
+      {showOverrides && countData && (
+        <Modal title={`Food cost overrides — ${countData.month}/${countData.year}`} onClose={() => setShowOverrides(false)}>
+          <div className="space-y-3">
+            <p className="text-xs text-slate-500">
+              Use an override only when the carried-over opening value or the month&apos;s sales are known to be wrong. Each override
+              needs a reason and is recorded in the audit log.
+            </p>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Opening inventory override ($)" hint={`Carry-over is ${fmtCurrency(countData.openingValue)}`}>
+                <input type="number" step="0.01" value={ov.openingOverride} onChange={(e) => setOv({ ...ov, openingOverride: e.target.value })} className={inputCls} />
+              </Field>
+              <Field label="Reason">
+                <input value={ov.openingOverrideReason} onChange={(e) => setOv({ ...ov, openingOverrideReason: e.target.value })} className={inputCls} />
+              </Field>
+              <Field label="Net sales override ($)" hint={`Entered sales ${fmtCurrency(countData.monthlySales)}`}>
+                <input type="number" step="0.01" value={ov.netSalesOverride} onChange={(e) => setOv({ ...ov, netSalesOverride: e.target.value })} className={inputCls} />
+              </Field>
+              <Field label="Reason">
+                <input value={ov.netSalesOverrideReason} onChange={(e) => setOv({ ...ov, netSalesOverrideReason: e.target.value })} className={inputCls} />
+              </Field>
+            </div>
+            <div className="flex justify-between gap-2">
+              <button onClick={() => handleSaveOverrides(true)} className={btnGhost}>Clear overrides</button>
+              <div className="flex gap-2">
+                <button onClick={() => setShowOverrides(false)} className={btnGhost}>Cancel</button>
+                <button onClick={() => handleSaveOverrides(false)} className={btnPrimary}>Save override</button>
+              </div>
+            </div>
+          </div>
+        </Modal>
+      )}
+      {reasonPrompt.node}
 
       {/* =================================================================== */}
       {/* SUB-TAB 2: MCLANE ORDER GUIDE & PRODUCE PRICE SHEET (FR-2.01–2.04)  */}

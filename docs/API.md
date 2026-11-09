@@ -1,0 +1,119 @@
+# API Reference — Platform Endpoints
+
+Base URL: `http://localhost:4000/api`. All routes except `/health`, `/auth/login`, `/auth/signup` and `/master/public/stores` need `Authorization: Bearer <token>` from `POST /auth/login`. Routes marked with a permission return **403** without it. Errors are JSON `{ statusCode, message }`.
+
+This page covers the endpoints added for the platform features. The original Phase 1–5 endpoints (`/recaps`, `/expenses`, `/inventory`, `/payroll`, `/financials`, `/performance`, `/memos`, `/master`) are unchanged except where noted.
+
+## Health
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/health` | No login. `200 {status:"ok", database:"ok", dbLatencyMs, version, uptimeSeconds}` or `503`. |
+
+## Identity & roles
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/auth/me` | — | Now includes `roleName` and `permissions[]`. |
+| GET | `/rbac/me` | — | `{roleKey, roleName, baseRole, permissions}` |
+| GET | `/rbac/permissions` | `role.manage` or `user.manage` | Catalog |
+| GET | `/rbac/roles` | `role.manage` or `user.manage` | Roles with `permissionKeys`, `userCount` |
+| POST | `/rbac/roles` | `role.manage` | `{name, baseRole, description?, copyFromRoleId?}` |
+| PATCH | `/rbac/roles/:id` | `role.manage` | `{name?, description?, baseRole?}` |
+| PUT | `/rbac/roles/:id/permissions` | `role.manage` | `{permissionKeys: string[]}` replaces the set |
+| DELETE | `/rbac/roles/:id` | `role.manage` | Custom roles with no users only |
+| PATCH | `/rbac/users/:id/role` | `user.manage` | `{roleId}` |
+
+## Approvals
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/approvals/queue?storeId=` | Items the caller can act on: `{effectiveRole, delegated, counts, items[]}`; `items[].kind` is `PAID_OUT`, `EXPENSE_REQUEST` or `VENDOR_INVOICE`. |
+| GET | `/approvals/history?limit=` | Recent decisions in the caller's stores. |
+
+Decide items with the existing `POST /recaps/paid-outs/:id/decide` and `POST /expenses/:id/decide` (`{decision: "APPROVED"|"REJECTED", comment?}`).
+
+## Paid outs / paid ins (additions)
+| Method | Path | Notes |
+|---|---|---|
+| PATCH | `/recaps/paid-outs/:id` | Edit a pending/rejected paid out; amount changes re-route and reset approval. |
+| POST | `/recaps/paid-outs/:id/void` | `{reason}`. Kept on record, excluded from totals. Approved items need `paidout.void`. |
+| PATCH | `/recaps/paid-ins/:id` | Edit. |
+| POST | `/recaps/paid-ins/:id/void` | `{reason}` |
+
+## Attachments
+| Method | Path | Notes |
+|---|---|---|
+| POST | `/attachments/:objectType/:objectId` | Multipart field `file` (≤10 MB; PDF, JPG/PNG/WEBP/HEIC, CSV, XLSX). Types: `PAID_OUT`, `EXPENSE_REQUEST`, `VENDOR_INVOICE`, `WASTE_LOG`, `WORK_ORDER`. |
+| GET | `/attachments?objectType=&objectId=` | List |
+| GET | `/attachments/:id/download` | File bytes (store access checked) |
+| DELETE | `/attachments/:id` | Uploader, Accountant, Director or Owner |
+
+## Accounts payable
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/invoices?storeId=&status=&vendor=&from=&to=` | `invoice.view` | |
+| GET | `/invoices/:id` | `invoice.view` | Includes `lines`, `attachments`, `priceVariance`. |
+| POST | `/invoices/upload` | `invoice.upload` | Multipart: `file` (PDF/CSV), `storeId`, optional `vendorName`, `invoiceNo`, `date`, `termsDays`. Creates status `UPLOADED`; duplicates (store + vendor + number) are rejected. |
+| PATCH | `/invoices/:id` | `invoice.review` | Header edits while `UPLOADED`/`REVIEWED`. |
+| POST | `/invoices/:id/review` | `invoice.review` | `UPLOADED → REVIEWED` |
+| POST | `/invoices/:id/post` | `invoice.post` | `→ POSTED`; updates the weekly recap. Refused if the week is locked. |
+| POST | `/invoices/:id/pay` | `invoice.pay` | `{paymentMethod, paymentRef?, paidOn?}` `POSTED → PAID` |
+| POST | `/invoices/:id/void` | `invoice.void` | `{reason}`; a posted/paid invoice is removed from the recap. |
+| GET | `/invoices/ap-aging?storeId=&asOf=` | `invoice.view` | Buckets: current, 1–30, 31–60, 61–90, 90+ days past due. |
+
+Manual invoices entered through `POST /inventory/invoices` are created as `POSTED`.
+
+**CSV invoice format** — a header row with any of: `Item #`, `Description`, `Qty Ordered`, `Qty Shipped`, `Unit Price`, `Ext Price` (aliases accepted), optionally `Invoice #`, `Date`, `Vendor` on the first data row.
+
+## Reports
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/reports` | `report.view` | Catalog with required parameters. |
+| GET | `/reports/:key?format=json\|csv\|xlsx&…` | `report.view` (+ `report.export` for csv/xlsx) | Keys: `weekly-recap` (weekId), `annual-summary` (storeId, year), `paid-outs` (from, to, storeId), `food-cost` (year, month), `ap-aging` (storeId, asOf), `scheduled-labor` (weekId). |
+
+## Notifications
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/notifications?unreadOnly=&limit=` | Caller's notifications, newest first. |
+| GET | `/notifications/unread-count` | `{count}` |
+| POST | `/notifications/:id/read` | |
+| POST | `/notifications/read-all` | |
+
+## Master data
+| Method | Path | Permission |
+|---|---|---|
+| GET / PUT | `/master-data/approval-rules` | read: any · write: `approvalrule.manage` (`{rules:[{objectType, level, maxAmount}]}`) |
+| GET / POST / PATCH | `/master-data/vendors`, `/master-data/vendors/:id` | write: `vendor.manage` |
+| POST / DELETE | `/master-data/vendors/:id/accounts`, `/master-data/vendor-accounts/:id` | `vendor.manage` |
+| GET / POST / PATCH | `/master-data/gl-accounts`, `/master-data/expense-categories`, `/master-data/job-titles` | write: `masterdata.manage` |
+| GET / POST / PATCH | `/master-data/natures`, `/master-data/natures/:kind[/:id]` (`kind` = `paid-out`\|`paid-in`) | write: `masterdata.manage` |
+| GET / PUT | `/master-data/stores/:id/hours` | write: `store.manage` (`{days:[{dayOfWeek, opensAt, closesAt, open24h, closed}]}`) |
+| PATCH | `/master-data/stores/:id` | `store.manage` |
+
+## Inventory (additions)
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| PUT | `/inventory/count/:countId/lines/batch` | `inventory.count` | `{lines:[{itemId, location, subLocation?, boxes, packets}]}`; zero quantities remove a line. |
+| POST | `/inventory/count/:countId/overrides` | `inventory.override` | `{openingOverride, openingOverrideReason, netSalesOverride, netSalesOverrideReason}`; `null` clears. |
+| POST | `/inventory/count/:countId/close` | `inventory.close` | Count must be `SUBMITTED`. |
+| POST | `/inventory/count/:countId/reopen` | `inventory.close` | `{reason}` |
+
+`POST /inventory/count/:countId/lines` accepts an optional `subLocation`.
+
+## Employees & scheduling
+| Method | Path | Permission |
+|---|---|---|
+| GET | `/workforce/employees?storeId=&status=&search=` | `employee.view` |
+| POST | `/workforce/employees` | `employee.manage` — `{name, storeId, email?, phone?, hireDate?, payType, jobs:[{jobCode, payRate?}], weeklySalary?}` |
+| GET / PATCH | `/workforce/employees/:id` | view / `employee.manage` |
+| POST | `/workforce/employees/:id/status` | `employee.manage` — `{status, effectiveOn?, reason?}` |
+| PUT | `/workforce/employees/:id/jobs` | `employee.rates` — `{jobCode, payRate, effectiveOn?, reason?}` |
+| DELETE | `/workforce/employees/:id/jobs/:jobCode` | `employee.rates` |
+| POST | `/workforce/employees/:id/salary` | `employee.rates` — `{amount, effectiveOn?, notes?}` |
+| GET | `/workforce/schedule/:storeId/:weekId` | `employee.view` or `schedule.edit` |
+| POST | `/workforce/schedule/:storeId/:weekId/shifts` | `schedule.edit` — `{employeeId, date, startTime, endTime, station, jobCode?, notes?}` |
+| PATCH / DELETE | `/workforce/shifts/:id` | `schedule.edit` |
+| POST | `/workforce/schedule/:storeId/:weekId/publish` | `schedule.publish` |
+| POST | `/workforce/schedule/:storeId/:weekId/unpublish` | `schedule.publish` — `{reason}` |
+| POST | `/workforce/schedule/:storeId/:weekId/copy-previous` | `schedule.edit` |
+| POST | `/workforce/schedule/:storeId/:weekId/import` | `schedule.edit` — `{csv}` with columns `employee,date,start,end,station,jobCode,notes` |
+
+A published schedule is read-only (including through the older `POST /payroll/schedule`) until it is unpublished.

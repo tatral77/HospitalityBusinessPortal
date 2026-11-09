@@ -1,10 +1,35 @@
-import { Body, Controller, Get, Param, Patch, Post, Query, Request, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Post, Put, Query, Request, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { PermissionsGuard, RequirePermission } from '../rbac/permissions.guard';
 import { InventoryService } from './inventory.service';
 
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard)
 @Controller('inventory')
 export class InventoryController {
+  @Put('count/:countId/lines/batch')
+  @RequirePermission('inventory.count')
+  async batchLines(@Request() req: any, @Param('countId') countId: string, @Body() body: { lines: any[] }) {
+    return this.inventoryService.upsertCountLinesBatch(req.user, countId, body.lines || []);
+  }
+
+  @Post('count/:countId/overrides')
+  @RequirePermission('inventory.override')
+  async setOverrides(@Request() req: any, @Param('countId') countId: string, @Body() body: any) {
+    return this.inventoryService.setOverrides(req.user, countId, body);
+  }
+
+  @Post('count/:countId/close')
+  @RequirePermission('inventory.close')
+  async closeCount(@Request() req: any, @Param('countId') countId: string) {
+    return this.inventoryService.closeCount(req.user, countId);
+  }
+
+  @Post('count/:countId/reopen')
+  @RequirePermission('inventory.close')
+  async reopenCount(@Request() req: any, @Param('countId') countId: string, @Body() body: { reason: string }) {
+    return this.inventoryService.reopenCount(req.user, countId, body.reason);
+  }
+
   constructor(private readonly inventoryService: InventoryService) {}
 
   @Get('items')

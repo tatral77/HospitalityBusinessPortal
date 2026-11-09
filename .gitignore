@@ -28,3 +28,8 @@ yarn-error.log*
 .DS_Store
 Thumbs.db
 *.log
+
+# Uploaded files, test uploads and database backups (may contain receipts and payroll data)
+backend/storage/
+backend/storage-test/
+backend/backups/

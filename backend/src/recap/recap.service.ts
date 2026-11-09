@@ -8,6 +8,9 @@ import { ApprovalDecision, ApprovalLevel, RecapStatus, Role } from '@prisma/clie
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { AuthService } from '../auth/auth.service';
+import { ApprovalRulesService } from '../master-data/approval-rules.service';
+import { NotificationsService } from '../notifications/notifications.service';
+import { RbacService } from '../rbac/rbac.service';
 
 function round2(n: number): number {
   return Math.round((n + Number.EPSILON) * 100) / 100;
@@ -19,12 +22,14 @@ export class RecapService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly auth: AuthService,
+    private readonly approvalRules: ApprovalRulesService,
+    private readonly notifications: NotificationsService,
+    private readonly rbac: RbacService,
   ) {}
 
-  determineApprovalLevel(amount: number): ApprovalLevel {
-    if (amount <= 100) return ApprovalLevel.GM;
-    if (amount <= 1000) return ApprovalLevel.DIR_OPS;
-    return ApprovalLevel.OWNER;
+  /** Approval level for a paid-out amount, from the configurable approval rules (FR-1.11). */
+  determineApprovalLevel(amount: number): Promise<ApprovalLevel> {
+    return this.approvalRules.levelFor('PAID_OUT', amount);
   }
 
   computeRecapMetrics(recap: any) {
@@ -34,8 +39,9 @@ export class RecapService {
     const mclaneFood = Number(recap.mclaneFood || 0);
     const produce = Number(recap.produce || 0);
 
-    const paidOuts = recap.paidOuts || [];
-    const paidIns = recap.paidIns || [];
+    // Voided paid outs / paid ins stay on record for the audit trail but never count.
+    const paidOuts = (recap.paidOuts || []).filter((p: any) => !p.voidedAt);
+    const paidIns = (recap.paidIns || []).filter((p: any) => !p.voidedAt);
     const cashDeposits = recap.cashDeposits || [];
 
     let cashPaidLabor = 0;
@@ -139,6 +145,7 @@ export class RecapService {
             nature: true,
             createdBy: { select: { id: true, name: true, primaryRole: true } },
             approvedBy: { select: { id: true, name: true, primaryRole: true } },
+            voidedBy: { select: { id: true, name: true } },
           },
           orderBy: { date: 'asc' },
         },
@@ -146,6 +153,7 @@ export class RecapService {
           include: {
             nature: true,
             createdBy: { select: { id: true, name: true } },
+            voidedBy: { select: { id: true, name: true } },
           },
           orderBy: { date: 'asc' },
         },
@@ -176,6 +184,7 @@ export class RecapService {
               nature: true,
               createdBy: { select: { id: true, name: true, primaryRole: true } },
               approvedBy: { select: { id: true, name: true, primaryRole: true } },
+              voidedBy: { select: { id: true, name: true } },
             },
             orderBy: { date: 'asc' },
           },
@@ -183,6 +192,7 @@ export class RecapService {
             include: {
               nature: true,
               createdBy: { select: { id: true, name: true } },
+              voidedBy: { select: { id: true, name: true } },
             },
             orderBy: { date: 'asc' },
           },
@@ -318,7 +328,8 @@ export class RecapService {
       throw new BadRequestException('Paid-out amount must be greater than $0.00.');
     }
 
-    const requiredLevel = this.determineApprovalLevel(amount);
+    const requiredLevel = await this.determineApprovalLevel(amount);
+    const limits = await this.approvalRules.limits('PAID_OUT');
 
     // FR-1.11, FR-1.23, FR-1.24:
     // - Up to $100: GM (or higher) can approve; if Shift Manager enters it, status is PENDING until GM approves.
@@ -334,16 +345,16 @@ export class RecapService {
       approvedById = user.id;
       approvedAt = new Date();
       approvalComment = 'Owner-approved at entry (FR-1.24)';
-    } else if (user.primaryRole === Role.DIR_OPS && amount <= 1000) {
+    } else if (user.primaryRole === Role.DIR_OPS && amount <= limits.DIR_OPS) {
       approvalStatus = ApprovalDecision.APPROVED;
       approvedById = user.id;
       approvedAt = new Date();
-      approvalComment = 'Approved within Director of Operations limit ($1,000)';
-    } else if ((user.primaryRole === Role.GM || user.primaryRole === Role.MUM) && amount <= 100) {
+      approvalComment = `Approved within Director of Operations limit ($${limits.DIR_OPS.toLocaleString('en-US')})`;
+    } else if ((user.primaryRole === Role.GM || user.primaryRole === Role.MUM) && amount <= limits.GM) {
       approvalStatus = ApprovalDecision.APPROVED;
       approvedById = user.id;
       approvedAt = new Date();
-      approvalComment = 'Approved within GM limit ($100)';
+      approvalComment = `Approved within GM limit ($${limits.GM.toLocaleString('en-US')})`;
     }
 
     const created = await this.prisma.paidOut.create({
@@ -385,6 +396,20 @@ export class RecapService {
       },
     });
 
+    if (created.approvalStatus === ApprovalDecision.PENDING) {
+      await this.notifications.notifyApprovers(
+        created.approvalRequiredLevel,
+        storeId,
+        {
+          type: 'PAID_OUT_PENDING',
+          title: `Paid out $${created.amount.toFixed(2)} needs approval`,
+          body: `${user.name} recorded a ${created.nature.name} paid out of $${created.amount.toFixed(2)} at ${recap.store?.storeNo ? '#' + recap.store.storeNo : 'a store'}: "${created.description}". Required level: ${created.approvalRequiredLevel}.`,
+          link: '/portal?tab=APPROVALS',
+        },
+        user.id,
+      );
+    }
+
     return this.getOrCreateRecap(user, storeId, weekId);
   }
 
@@ -399,10 +424,13 @@ export class RecapService {
     });
     if (!po) throw new NotFoundException('Paid-out record not found.');
     this.auth.assertStoreAccess(user, po.storeId);
+    if (po.voidedAt) throw new BadRequestException('This paid out has been voided.');
+    this.assertRecapEditable(po.recap);
+    const limits = await this.approvalRules.limits('PAID_OUT');
 
     // FR-1.24: Self-approval check (except Owner, or GM within $100 if not restricted)
     if (po.createdById === user.id && user.primaryRole !== Role.OWNER) {
-      if (po.amount > 100 || user.primaryRole === Role.SHIFT_MGR) {
+      if (po.amount > limits.GM || user.primaryRole === Role.SHIFT_MGR) {
         throw new ForbiddenException(
           'You cannot approve your own request above your limit; it must be approved by the next level up (FR-1.24).',
         );
@@ -414,7 +442,7 @@ export class RecapService {
 
     if (po.approvalRequiredLevel === ApprovalLevel.OWNER && effectiveRole !== Role.OWNER) {
       throw new ForbiddenException(
-        `Paid out of $${po.amount.toFixed(2)} exceeds $1,000.00 and requires Owner approval (FR-1.11).`,
+        `Paid out of $${po.amount.toFixed(2)} exceeds the Director limit ($${limits.DIR_OPS.toLocaleString('en-US')}) and requires Owner approval (FR-1.11).`,
       );
     }
 
@@ -424,7 +452,7 @@ export class RecapService {
       effectiveRole !== Role.OWNER
     ) {
       throw new ForbiddenException(
-        `Paid out of $${po.amount.toFixed(2)} exceeds GM limit ($100.00) and requires Director of Operations or Owner approval (FR-1.11).`,
+        `Paid out of $${po.amount.toFixed(2)} exceeds the GM limit ($${limits.GM.toLocaleString('en-US')}) and requires Director of Operations or Owner approval (FR-1.11).`,
       );
     }
 
@@ -474,6 +502,18 @@ export class RecapService {
       oldValue: { approvalStatus: po.approvalStatus },
       newValue: { approvalStatus: decision, comment: updated.approvalComment },
     });
+
+    await this.notifications.notifyUsers(
+      [po.createdById],
+      {
+        type: 'PAID_OUT_DECIDED',
+        title: `Paid out $${po.amount.toFixed(2)} ${decision.toLowerCase()}`,
+        body: `${user.name} ${decision.toLowerCase()} your ${po.nature.name} paid out of $${po.amount.toFixed(2)} ("${po.description}").${updated.approvalComment ? ' Comment: ' + updated.approvalComment : ''}`,
+        link: '/portal?tab=RECAP',
+        storeId: po.storeId,
+      },
+      { excludeUserId: user.id },
+    );
 
     return this.getOrCreateRecap(user, po.storeId, po.weekId);
   }
@@ -659,6 +699,198 @@ export class RecapService {
     return this.getOrCreateRecap(user, cd.storeId, cd.weekId);
   }
 
+  /**
+   * Edit a paid out that is still pending (or rejected). Changing the amount
+   * re-evaluates the approval level and resets the approval.
+   */
+  async updatePaidOut(
+    user: any,
+    paidOutId: string,
+    dto: { date?: string; amount?: number; natureId?: string; description?: string; employeeName?: string },
+  ) {
+    const po = await this.prisma.paidOut.findUnique({
+      where: { id: paidOutId },
+      include: { recap: true, week: true, nature: true },
+    });
+    if (!po) throw new NotFoundException('Paid-out not found.');
+    this.auth.assertStoreAccess(user, po.storeId);
+    this.assertRecapEditable(po.recap);
+    if (po.voidedAt) throw new BadRequestException('A voided paid out cannot be edited.');
+    if (po.approvalStatus === ApprovalDecision.APPROVED) {
+      throw new BadRequestException('Approved paid outs cannot be edited. Void it and record a new one instead.');
+    }
+    if (po.createdById !== user.id && !(await this.rbac.hasPermission(user, 'paidout.approve'))) {
+      throw new ForbiddenException('Only the person who recorded this paid out, or an approver, can edit it.');
+    }
+
+    const data: any = {};
+    if (dto.date !== undefined) {
+      const d = new Date(dto.date);
+      const start = new Date(po.week.startsAt.toISOString().slice(0, 10) + 'T00:00:00.000Z');
+      const end = new Date(po.week.endsAt.toISOString().slice(0, 10) + 'T23:59:59.999Z');
+      if (isNaN(d.getTime()) || d < start || d > end) {
+        throw new BadRequestException('Paid-out date must fall inside the same Denny\'s week (FR-1.07).');
+      }
+      data.date = d;
+    }
+    if (dto.natureId !== undefined) {
+      const nature = await this.prisma.paidOutNature.findUnique({ where: { id: dto.natureId } });
+      if (!nature) throw new NotFoundException('Paid-out nature not found.');
+      data.natureId = nature.id;
+    }
+    if (dto.description !== undefined) {
+      if (!dto.description.trim()) throw new BadRequestException('Description is required.');
+      data.description = dto.description.trim();
+    }
+    if (dto.employeeName !== undefined) data.employeeName = dto.employeeName.trim() || null;
+    if (dto.amount !== undefined) {
+      const amount = round2(Number(dto.amount));
+      if (!(amount > 0)) throw new BadRequestException('Paid-out amount must be greater than $0.00.');
+      data.amount = amount;
+      data.approvalRequiredLevel = await this.determineApprovalLevel(amount);
+    }
+    if (Object.keys(data).length === 0) return this.getOrCreateRecap(user, po.storeId, po.weekId);
+    data.approvalStatus = ApprovalDecision.PENDING;
+    data.approvedById = null;
+    data.approvedAt = null;
+    data.approvalComment = null;
+
+    const updated = await this.prisma.paidOut.update({ where: { id: paidOutId }, data, include: { nature: true } });
+    await this.audit.log({
+      actorId: user.id,
+      actorEmail: user.email,
+      actorRole: user.primaryRole,
+      objectType: 'PAID_OUT',
+      objectId: paidOutId,
+      action: 'UPDATE_PAID_OUT',
+      oldValue: { amount: po.amount, date: po.date, natureId: po.natureId, description: po.description, approvalStatus: po.approvalStatus },
+      newValue: { ...dto, approvalRequiredLevel: updated.approvalRequiredLevel, approvalStatus: updated.approvalStatus },
+    });
+    await this.notifications.notifyApprovers(
+      updated.approvalRequiredLevel,
+      po.storeId,
+      {
+        type: 'PAID_OUT_PENDING',
+        title: `Edited paid out $${updated.amount.toFixed(2)} needs approval`,
+        body: `${user.name} edited a ${updated.nature.name} paid out ("${updated.description}"); it needs approval again.`,
+        link: '/portal?tab=APPROVALS',
+      },
+      user.id,
+    );
+    return this.getOrCreateRecap(user, po.storeId, po.weekId);
+  }
+
+  /** Void a paid out: it stays on record (with who/why) but no longer counts in any total. */
+  async voidPaidOut(user: any, paidOutId: string, dto: { reason: string }) {
+    const po = await this.prisma.paidOut.findUnique({ where: { id: paidOutId }, include: { recap: true } });
+    if (!po) throw new NotFoundException('Paid-out not found.');
+    this.auth.assertStoreAccess(user, po.storeId);
+    this.assertRecapEditable(po.recap);
+    if (po.voidedAt) throw new BadRequestException('This paid out is already void.');
+    const canVoid =
+      (await this.rbac.hasPermission(user, 'paidout.void')) ||
+      (po.createdById === user.id && po.approvalStatus !== ApprovalDecision.APPROVED);
+    if (!canVoid) {
+      throw new ForbiddenException('Voiding an approved paid out requires the "Void paid outs" permission.');
+    }
+    if (!dto?.reason?.trim()) throw new BadRequestException('A reason is required to void a paid out.');
+
+    await this.prisma.paidOut.update({
+      where: { id: paidOutId },
+      data: { voidedAt: new Date(), voidedById: user.id, voidReason: dto.reason.trim() },
+    });
+    await this.audit.log({
+      actorId: user.id,
+      actorEmail: user.email,
+      actorRole: user.primaryRole,
+      objectType: 'PAID_OUT',
+      objectId: paidOutId,
+      action: 'VOID_PAID_OUT',
+      oldValue: { amount: po.amount, approvalStatus: po.approvalStatus },
+      newValue: { voidReason: dto.reason.trim() },
+    });
+    return this.getOrCreateRecap(user, po.storeId, po.weekId);
+  }
+
+  async updatePaidIn(
+    user: any,
+    paidInId: string,
+    dto: { date?: string; amount?: number; natureId?: string; description?: string; notes?: string },
+  ) {
+    const pi = await this.prisma.paidIn.findUnique({ where: { id: paidInId }, include: { recap: true, week: true } });
+    if (!pi) throw new NotFoundException('Paid-in not found.');
+    this.auth.assertStoreAccess(user, pi.storeId);
+    this.assertRecapEditable(pi.recap);
+    if (pi.voidedAt) throw new BadRequestException('A voided paid in cannot be edited.');
+    if (pi.createdById !== user.id && !(await this.rbac.hasPermission(user, 'paidin.void'))) {
+      throw new ForbiddenException('Only the person who recorded this paid in, or a manager, can edit it.');
+    }
+    const data: any = {};
+    if (dto.date !== undefined) {
+      const d = new Date(dto.date);
+      const start = new Date(pi.week.startsAt.toISOString().slice(0, 10) + 'T00:00:00.000Z');
+      const end = new Date(pi.week.endsAt.toISOString().slice(0, 10) + 'T23:59:59.999Z');
+      if (isNaN(d.getTime()) || d < start || d > end) {
+        throw new BadRequestException('Paid-in date must fall inside the same Denny\'s week.');
+      }
+      data.date = d;
+    }
+    if (dto.amount !== undefined) {
+      const amount = round2(Number(dto.amount));
+      if (!(amount > 0)) throw new BadRequestException('Paid-in amount must be greater than $0.00.');
+      data.amount = amount;
+    }
+    if (dto.natureId !== undefined) {
+      const nature = await this.prisma.paidInNature.findUnique({ where: { id: dto.natureId } });
+      if (!nature) throw new NotFoundException('Paid-in nature not found.');
+      data.natureId = nature.id;
+    }
+    if (dto.description !== undefined) {
+      if (!dto.description.trim()) throw new BadRequestException('Description is required.');
+      data.description = dto.description.trim();
+    }
+    if (dto.notes !== undefined) data.notes = dto.notes.trim() || null;
+    await this.prisma.paidIn.update({ where: { id: paidInId }, data });
+    await this.audit.log({
+      actorId: user.id,
+      actorEmail: user.email,
+      actorRole: user.primaryRole,
+      objectType: 'PAID_IN',
+      objectId: paidInId,
+      action: 'UPDATE_PAID_IN',
+      oldValue: { amount: pi.amount, date: pi.date, natureId: pi.natureId, description: pi.description },
+      newValue: dto,
+    });
+    return this.getOrCreateRecap(user, pi.storeId, pi.weekId);
+  }
+
+  async voidPaidIn(user: any, paidInId: string, dto: { reason: string }) {
+    const pi = await this.prisma.paidIn.findUnique({ where: { id: paidInId }, include: { recap: true } });
+    if (!pi) throw new NotFoundException('Paid-in not found.');
+    this.auth.assertStoreAccess(user, pi.storeId);
+    this.assertRecapEditable(pi.recap);
+    if (pi.voidedAt) throw new BadRequestException('This paid in is already void.');
+    if (pi.createdById !== user.id && !(await this.rbac.hasPermission(user, 'paidin.void'))) {
+      throw new ForbiddenException('Voiding a paid in requires the "Edit and void paid ins" permission.');
+    }
+    if (!dto?.reason?.trim()) throw new BadRequestException('A reason is required to void a paid in.');
+    await this.prisma.paidIn.update({
+      where: { id: paidInId },
+      data: { voidedAt: new Date(), voidedById: user.id, voidReason: dto.reason.trim() },
+    });
+    await this.audit.log({
+      actorId: user.id,
+      actorEmail: user.email,
+      actorRole: user.primaryRole,
+      objectType: 'PAID_IN',
+      objectId: paidInId,
+      action: 'VOID_PAID_IN',
+      oldValue: { amount: pi.amount },
+      newValue: { voidReason: dto.reason.trim() },
+    });
+    return this.getOrCreateRecap(user, pi.storeId, pi.weekId);
+  }
+
   // FR-1.12: Week status: Draft -> Submitted (by GM) -> Reviewed (by Director of Operations) -> Locked
   // Locked weeks can be reopened only by Director of Operations or Owner, with a reason.
   async transitionStatus(
@@ -699,7 +931,9 @@ export class RecapService {
       if (user.primaryRole !== Role.DIR_OPS && user.primaryRole !== Role.OWNER) {
         throw new ForbiddenException('Only Director of Operations or Owner can lock a week (FR-1.12).');
       }
-      const unapproved = (recap.paidOuts || []).filter((p: any) => p.approvalStatus === 'PENDING');
+      const unapproved = (recap.paidOuts || []).filter(
+        (p: any) => p.approvalStatus === 'PENDING' && !p.voidedAt,
+      );
       if (unapproved.length > 0) {
         throw new BadRequestException(
           `Cannot lock week while ${unapproved.length} paid-out(s) are still pending approval.`,
@@ -729,6 +963,32 @@ export class RecapService {
           reopenReason: dto.reason.trim(),
         },
       });
+    }
+
+    if (dto.action === 'SUBMIT') {
+      await this.notifications.notifyRoles(
+        [Role.DIR_OPS, Role.MUM],
+        storeId,
+        {
+          type: 'RECAP_SUBMITTED',
+          title: `Week submitted: #${recap.store?.storeNo} ${recap.week?.label || ''}`.trim(),
+          body: `${user.name} submitted the weekly recap for #${recap.store?.storeNo} (${recap.week?.label}). Net sale $${Number(recap.netSale || 0).toFixed(2)}.`,
+          link: '/portal?tab=RECAP',
+        },
+        { excludeUserId: user.id },
+      );
+    } else if (dto.action === 'REOPEN' && recap.submittedById) {
+      await this.notifications.notifyUsers(
+        [recap.submittedById],
+        {
+          type: 'RECAP_REOPENED',
+          title: `Week reopened: #${recap.store?.storeNo} ${recap.week?.label || ''}`.trim(),
+          body: `${user.name} reopened the week. Reason: ${dto.reason}`,
+          link: '/portal?tab=RECAP',
+          storeId,
+        },
+        { excludeUserId: user.id },
+      );
     }
 
     await this.audit.log({
@@ -912,7 +1172,7 @@ export class RecapService {
       portfolioOpCost = round2(portfolioOpCost + c.totalOperatingCost);
 
       const pendingCount = (recap.paidOuts || []).filter(
-        (p: any) => p.approvalStatus === 'PENDING',
+        (p: any) => p.approvalStatus === 'PENDING' && !p.voidedAt,
       ).length;
       pendingApprovalsCount += pendingCount;
 
@@ -1006,7 +1266,7 @@ export class RecapService {
       const amount = round2(Number(row.amount || 0));
       if (amount <= 0) continue;
 
-      const requiredLevel = this.determineApprovalLevel(amount);
+      const requiredLevel = await this.determineApprovalLevel(amount);
       const item = await this.prisma.paidOut.create({
         data: {
           storeId,

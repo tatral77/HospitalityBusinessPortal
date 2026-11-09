@@ -17,8 +17,24 @@ import {
   Briefcase,
   Lock,
   Sparkles,
+  GraduationCap,
+  HeartHandshake,
 } from 'lucide-react';
 import { apiFetch, setToken, getToken } from '@/lib/api';
+
+/** Today's opening hours from the store-hours table, e.g. "Open 24 hours" or "Open 6:00 AM – 11:00 PM". */
+function todaysHours(hours: any[] | undefined): string {
+  const today = (hours || []).find((h) => h.dayOfWeek === new Date().getDay());
+  if (!today) return 'Open daily';
+  if (today.closed) return 'Closed today';
+  if (today.open24h) return 'Open 24 hours';
+  const fmt = (t: string) => {
+    const [h, m] = t.split(':').map(Number);
+    const hr = ((h + 11) % 12) + 1;
+    return `${hr}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
+  };
+  return `Today ${fmt(today.opensAt)} – ${fmt(today.closesAt)}`;
+}
 
 const DEMO_ACCOUNTS = [
   {
@@ -162,6 +178,9 @@ export default function HomePage() {
             </a>
             <a href="#stores" className="hover:text-amber-400 transition">
               Our Stores
+            </a>
+            <a href="#community" className="hover:text-amber-400 transition">
+              Community
             </a>
             <a href="#careers" className="hover:text-amber-400 transition">
               Careers
@@ -343,11 +362,82 @@ export default function HomePage() {
                   <strong className="text-slate-800">{s.hiringEmail || s.email}</strong>
                 </span>
                 <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 font-semibold">
-                  24/7 Open
+                  {todaysHours(s.hours)}
                 </span>
               </div>
             </div>
           ))}
+        </div>
+      </section>
+
+      {/* Community Section */}
+      <section id="community" className="bg-slate-900 text-white py-16">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="max-w-2xl">
+            <span className="text-xs font-bold uppercase tracking-wider text-amber-400">
+              In Our Communities
+            </span>
+            <h2 className="text-2xl sm:text-3xl font-extrabold mt-1">
+              Neighborhood restaurants, run by neighbors
+            </h2>
+            <p className="text-sm text-slate-300 mt-3 leading-relaxed">
+              Every Lone Star Hospitality Denny&apos;s is a local gathering place — from Brenham and
+              Brookshire to College Station, Tulsa and Lake Charles. Our managers live where they
+              work, and each store supports the people and causes around it.
+            </p>
+          </div>
+
+          <div className="grid md:grid-cols-3 gap-6 mt-10">
+            <div className="p-6 rounded-2xl bg-slate-800/80 border border-slate-700 space-y-3">
+              <div className="w-10 h-10 rounded-xl bg-amber-400 text-slate-950 flex items-center justify-center">
+                <GraduationCap className="w-5 h-5" />
+              </div>
+              <h3 className="font-bold text-lg">Schools &amp; Youth Teams</h3>
+              <p className="text-sm text-slate-300 leading-relaxed">
+                Booster clubs, school groups and youth teams can host a fundraiser night at their
+                local store. Ask the general manager or email the store to pick a date.
+              </p>
+            </div>
+            <div className="p-6 rounded-2xl bg-slate-800/80 border border-slate-700 space-y-3">
+              <div className="w-10 h-10 rounded-xl bg-red-600 text-white flex items-center justify-center">
+                <ShieldCheck className="w-5 h-5" />
+              </div>
+              <h3 className="font-bold text-lg">Honoring Those Who Serve</h3>
+              <p className="text-sm text-slate-300 leading-relaxed">
+                Military members, police officers and first responders are welcome around the clock,
+                with service discounts available at participating stores — ask your server.
+              </p>
+            </div>
+            <div className="p-6 rounded-2xl bg-slate-800/80 border border-slate-700 space-y-3">
+              <div className="w-10 h-10 rounded-xl bg-emerald-500 text-white flex items-center justify-center">
+                <HeartHandshake className="w-5 h-5" />
+              </div>
+              <h3 className="font-bold text-lg">Hiring From Our Hometowns</h3>
+              <p className="text-sm text-slate-300 leading-relaxed">
+                We build our crews locally and promote from within — many of our shift coordinators
+                and managers started as servers, hosts and cooks in the same restaurant.
+              </p>
+              <a href="#careers" className="inline-block text-xs font-bold text-amber-400 hover:text-amber-300">
+                See open roles →
+              </a>
+            </div>
+          </div>
+
+          <div className="mt-8 p-5 rounded-2xl bg-amber-400 text-slate-950 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <div className="font-extrabold">Planning a community event?</div>
+              <div className="text-sm">
+                Reach the store closest to you using the contact details in{' '}
+                <a href="#stores" className="underline font-bold">Our Stores</a>.
+              </div>
+            </div>
+            <a
+              href="#contact"
+              className="text-xs font-bold px-4 py-2.5 rounded-lg bg-slate-900 text-white hover:bg-slate-800 transition text-center"
+            >
+              Contact the corporate office
+            </a>
+          </div>
         </div>
       </section>
 

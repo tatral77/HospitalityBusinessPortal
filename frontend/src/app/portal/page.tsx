@@ -28,8 +28,25 @@ import {
   Users,
   Landmark,
   Award,
+  ClipboardCheck,
+  FileText,
+  BarChart3,
+  CalendarDays,
+  Paperclip,
+  Ban,
+  ShieldCheck,
+  Database,
+  Store as StoreIcon,
 } from 'lucide-react';
-import { apiFetch, clearToken, getToken, setToken } from '@/lib/api';
+import { apiFetch, can, clearToken, getToken, setToken } from '@/lib/api';
+import NotificationBell from '@/components/NotificationBell';
+import ApprovalsView from '@/components/ApprovalsView';
+import PayablesView from '@/components/PayablesView';
+import ReportsView from '@/components/ReportsView';
+import WorkforceView from '@/components/WorkforceView';
+import AdminConsoleView from '@/components/AdminConsoleView';
+import AttachmentsModal from '@/components/AttachmentsModal';
+import { useReasonPrompt } from '@/components/ui';
 import InventoryModuleView from '@/components/InventoryModuleView';
 import PayrollModuleView from '@/components/PayrollModuleView';
 import FinancialsModuleView from '@/components/FinancialsModuleView';
@@ -37,6 +54,10 @@ import PerformanceModuleView from '@/components/PerformanceModuleView';
 
 type TabKey =
   | 'DASHBOARD'
+  | 'APPROVALS'
+  | 'PAYABLES'
+  | 'WORKFORCE'
+  | 'REPORTS'
   | 'RECAP'
   | 'INVENTORY'
   | 'PAYROLL'
@@ -46,6 +67,25 @@ type TabKey =
   | 'EXPENSES'
   | 'MEMOS'
   | 'ADMIN';
+
+const ALL_TABS: TabKey[] = [
+  'DASHBOARD',
+  'APPROVALS',
+  'RECAP',
+  'INVENTORY',
+  'PAYABLES',
+  'PAYROLL',
+  'WORKFORCE',
+  'FINANCIALS',
+  'PERFORMANCE',
+  'SUMMARY',
+  'REPORTS',
+  'EXPENSES',
+  'MEMOS',
+  'ADMIN',
+];
+
+const PORTAL_YEAR = new Date().getFullYear();
 
 const QUICK_SWITCH_USERS = [
   { label: 'Owner (Shahzad)', email: 'owner@lonestarhospitality.com' },
@@ -73,6 +113,17 @@ export default function PortalPage() {
   const [activeTab, setActiveTab] = useState<TabKey>('DASHBOARD');
   const [lang, setLang] = useState<'EN' | 'ES'>('EN'); // NFR-U2: Spanish option for store screens
   const [toast, setToast] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [openInvoiceId, setOpenInvoiceId] = useState<string | null>(null);
+  const [adminSection, setAdminSection] = useState<'USERS' | 'ROLES' | 'MASTER' | 'STORES'>('USERS');
+  const [attachTarget, setAttachTarget] = useState<{ type: string; id: string; title: string; readOnly?: boolean } | null>(null);
+  const [expenseCategories, setExpenseCategories] = useState<string[]>([
+    'Supplies and Maintenance',
+    'Equipment & Facilities',
+    'Technology and POS',
+    'Utilities & Occupancy',
+    'Local Store Marketing',
+  ]);
+  const reasonPrompt = useReasonPrompt();
 
   // Master data
   const [stores, setStores] = useState<any[]>([]);
@@ -132,7 +183,7 @@ export default function PortalPage() {
   // Tab 3: 52-Week Summary & Monthly View
   const [summarySubView, setSummarySubView] = useState<'WEEKLY_52' | 'MONTHLY'>('WEEKLY_52');
   const [yearlySummary, setYearlySummary] = useState<any[]>([]);
-  const [selectedMonth, setSelectedMonth] = useState<number>(11);
+  const [selectedMonth, setSelectedMonth] = useState<number>(new Date().getMonth() + 1);
   const [monthlyData, setMonthlyData] = useState<any>(null);
 
   // Tab 4: Expenses (FR-1.23, FR-1.24)
@@ -178,8 +229,33 @@ export default function PortalPage() {
       router.push('/');
       return;
     }
+    const fromUrl = new URLSearchParams(window.location.search).get('tab')?.toUpperCase() as TabKey | undefined;
+    if (fromUrl && ALL_TABS.includes(fromUrl)) setActiveTab(fromUrl);
+    const onPop = () => {
+      const t = new URLSearchParams(window.location.search).get('tab')?.toUpperCase() as TabKey | undefined;
+      setActiveTab(t && ALL_TABS.includes(t) ? t : 'DASHBOARD');
+    };
+    window.addEventListener('popstate', onPop);
     loadInitialBootstrap();
+    return () => window.removeEventListener('popstate', onPop);
   }, []);
+
+  function goToTab(tab: TabKey) {
+    setActiveTab(tab);
+    const url = new URL(window.location.href);
+    if (url.searchParams.get('tab') !== tab) {
+      url.searchParams.set('tab', tab);
+      window.history.pushState({}, '', url.toString());
+    }
+  }
+
+  /** Follow a notification/deep link such as "/portal?tab=APPROVALS". */
+  function navigateTo(link: string) {
+    const url = new URL(link, window.location.origin);
+    const t = url.searchParams.get('tab')?.toUpperCase() as TabKey | undefined;
+    if (url.pathname.startsWith('/portal') && t && ALL_TABS.includes(t)) goToTab(t);
+    else router.push(link);
+  }
 
   async function loadInitialBootstrap() {
     try {
@@ -187,7 +263,7 @@ export default function PortalPage() {
         apiFetch('/auth/me'),
         apiFetch('/master/stores'),
         apiFetch('/master/entities'),
-        apiFetch('/master/weeks?year=2026'),
+        apiFetch(`/master/weeks?year=${PORTAL_YEAR}`),
         apiFetch('/master/natures'),
       ]);
       setUser(me);
@@ -196,6 +272,14 @@ export default function PortalPage() {
       setWeeks(weeksList);
       setPaidOutNatures(natures.paidOutNatures || []);
       setPaidInNatures(natures.paidInNatures || []);
+      apiFetch('/master-data/expense-categories')
+        .then((cats: any[]) => {
+          if (cats.length) {
+            setExpenseCategories(cats.map((c) => c.name));
+            setExpCategory(cats[0].name);
+          }
+        })
+        .catch(() => undefined);
 
       if (natures.paidOutNatures?.length > 0) {
         setPoNatureId(natures.paidOutNatures[0].id);
@@ -207,7 +291,11 @@ export default function PortalPage() {
       const defaultStore = storesList[0]?.id || '';
       setSelectedStoreId(defaultStore);
 
-      const week45 = weeksList.find((w: any) => w.weekNo === 45) || weeksList[0];
+      const nowMs = Date.now();
+      const week45 =
+        weeksList.find((w: any) => new Date(w.startsAt).getTime() <= nowMs && nowMs < new Date(w.endsAt).getTime()) ||
+        weeksList.find((w: any) => w.weekNo === 45) ||
+        weeksList[0];
       if (week45) {
         setSelectedWeekId(week45.id);
         const defaultDate = new Date(new Date(week45.startsAt).getTime() + 24 * 60 * 60 * 1000)
@@ -440,6 +528,36 @@ export default function PortalPage() {
     }
   }
 
+  async function handleVoidPaidOut(id: string) {
+    const reason = await reasonPrompt.ask('Void paid out');
+    if (!reason) return;
+    try {
+      const updated = await apiFetch(`/recaps/paid-outs/${id}/void`, {
+        method: 'POST',
+        body: JSON.stringify({ reason }),
+      });
+      setRecap(updated);
+      showMessage('ok', 'Paid out voided. It stays on record but no longer counts.');
+    } catch (err: any) {
+      showMessage('err', err.message);
+    }
+  }
+
+  async function handleVoidPaidIn(id: string) {
+    const reason = await reasonPrompt.ask('Void paid in');
+    if (!reason) return;
+    try {
+      const updated = await apiFetch(`/recaps/paid-ins/${id}/void`, {
+        method: 'POST',
+        body: JSON.stringify({ reason }),
+      });
+      setRecap(updated);
+      showMessage('ok', 'Paid in voided.');
+    } catch (err: any) {
+      showMessage('err', err.message);
+    }
+  }
+
   async function handleDeletePaidIn(id: string) {
     try {
       const updated = await apiFetch(`/recaps/paid-ins/${id}`, { method: 'DELETE' });
@@ -555,7 +673,7 @@ export default function PortalPage() {
 
   async function loadYearlySummary(storeId: string) {
     try {
-      const data = await apiFetch(`/recaps/store/${storeId}/summary?year=2026`);
+      const data = await apiFetch(`/recaps/store/${storeId}/summary?year=${PORTAL_YEAR}`);
       setYearlySummary(data);
     } catch (err: any) {
       showMessage('err', err.message);
@@ -564,7 +682,7 @@ export default function PortalPage() {
 
   async function loadMonthlyView(storeId: string, month: number) {
     try {
-      const data = await apiFetch(`/recaps/store/${storeId}/monthly?year=2026&month=${month}`);
+      const data = await apiFetch(`/recaps/store/${storeId}/monthly?year=${PORTAL_YEAR}&month=${month}`);
       setMonthlyData(data);
     } catch (err: any) {
       showMessage('err', err.message);
@@ -845,6 +963,8 @@ export default function PortalPage() {
               ))}
             </select>
 
+            <NotificationBell onNavigate={navigateTo} />
+
             {/* NFR-U2: English / Spanish Toggle */}
             <button
               onClick={() => setLang(lang === 'EN' ? 'ES' : 'EN')}
@@ -868,76 +988,33 @@ export default function PortalPage() {
 
         {/* Navigation Tabs */}
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex overflow-x-auto border-t border-slate-800 bg-slate-900/95">
-          {[
-            {
-              key: 'DASHBOARD' as TabKey,
-              label: lang === 'ES' ? '1. Panel Multi-Tienda' : '1. Portfolio Dashboard',
-              icon: LayoutDashboard,
-            },
-            {
-              key: 'RECAP' as TabKey,
-              label: lang === 'ES' ? '2. Reporte Semanal' : '2. Weekly Recap Workbook',
-              icon: FileSpreadsheet,
-            },
-            {
-              key: 'INVENTORY' as TabKey,
-              label:
-                lang === 'ES'
-                  ? '3. Inventario y Costo de Alimentos (Fase 2)'
-                  : '3. Inventory & Food Cost (Phase 2)',
-              icon: Package,
-            },
-            {
-              key: 'PAYROLL' as TabKey,
-              label:
-                lang === 'ES'
-                  ? '4. Nómina, Propinas y RRHH (Fase 3)'
-                  : '4. Payroll, Tip Audit & HR (Phase 3)',
-              icon: Users,
-            },
-            {
-              key: 'FINANCIALS' as TabKey,
-              label:
-                lang === 'ES'
-                  ? '5. Ventas DSR, 3PD, DFO y P&L (Fase 4)'
-                  : '5. DSR, 3PD, DFO & Entity P&L (Phase 4)',
-              icon: Landmark,
-            },
-            {
-              key: 'PERFORMANCE' as TabKey,
-              label:
-                lang === 'ES'
-                  ? '6. KPIs, Auditorías, Equipos y M&A (Fase 5)'
-                  : '6. Brand KPIs, Facilities & Growth (Phase 5)',
-              icon: Award,
-            },
-            {
-              key: 'SUMMARY' as TabKey,
-              label: lang === 'ES' ? '7. Resumen 52 Semanas / Mes' : '7. 52-Week & Monthly View',
-              icon: CalendarRange,
-            },
-            {
-              key: 'EXPENSES' as TabKey,
-              label: lang === 'ES' ? '8. Solicitudes de Gastos' : '8. Expense Approvals',
-              icon: Receipt,
-            },
-            {
-              key: 'MEMOS' as TabKey,
-              label: lang === 'ES' ? '9. Memorandos de Personal' : '9. Staff Memos',
-              icon: Megaphone,
-            },
-            {
-              key: 'ADMIN' as TabKey,
-              label: lang === 'ES' ? '10. Tiendas, Usuarios y Auditoría' : '10. Stores, Users & Audit',
-              icon: Settings,
-            },
-          ].map((tab) => {
+          {(
+            [
+              { key: 'DASHBOARD', en: 'Portfolio Dashboard', es: 'Panel Multi-Tienda', icon: LayoutDashboard, show: true },
+              { key: 'APPROVALS', en: 'Approvals', es: 'Aprobaciones', icon: ClipboardCheck, show: can(user, 'paidout.approve', 'expense.approve', 'invoice.review', 'invoice.post') },
+              { key: 'RECAP', en: 'Weekly Recap Workbook', es: 'Reporte Semanal', icon: FileSpreadsheet, show: true },
+              { key: 'INVENTORY', en: 'Inventory & Food Cost', es: 'Inventario y Costo de Alimentos', icon: Package, show: true },
+              { key: 'PAYABLES', en: 'Accounts Payable', es: 'Cuentas por Pagar', icon: FileText, show: can(user, 'invoice.view') },
+              { key: 'PAYROLL', en: 'Payroll, Tip Audit & HR', es: 'Nómina, Propinas y RRHH', icon: Users, show: true },
+              { key: 'WORKFORCE', en: 'Employees & Scheduling', es: 'Empleados y Horarios', icon: CalendarDays, show: can(user, 'employee.view', 'schedule.edit') },
+              { key: 'FINANCIALS', en: 'DSR, 3PD, DFO & Entity P&L', es: 'Ventas DSR, 3PD, DFO y P&L', icon: Landmark, show: true },
+              { key: 'PERFORMANCE', en: 'Brand KPIs, Facilities & Growth', es: 'KPIs, Auditorías, Equipos y M&A', icon: Award, show: true },
+              { key: 'SUMMARY', en: '52-Week & Monthly View', es: 'Resumen 52 Semanas / Mes', icon: CalendarRange, show: true },
+              { key: 'REPORTS', en: 'Reports & Exports', es: 'Reportes y Exportación', icon: BarChart3, show: can(user, 'report.view') },
+              { key: 'EXPENSES', en: 'Expense Approvals', es: 'Solicitudes de Gastos', icon: Receipt, show: true },
+              { key: 'MEMOS', en: 'Staff Memos', es: 'Memorandos de Personal', icon: Megaphone, show: true },
+              { key: 'ADMIN', en: 'Stores, Users & Audit', es: 'Tiendas, Usuarios y Auditoría', icon: Settings, show: true },
+            ] as { key: TabKey; en: string; es: string; icon: any; show: boolean }[]
+          )
+            .filter((t) => t.show)
+            .map((t, i) => ({ key: t.key, icon: t.icon, label: `${i + 1}. ${lang === 'ES' ? t.es : t.en}` }))
+            .map((tab) => {
             const Icon = tab.icon;
             const active = activeTab === tab.key;
             return (
               <button
                 key={tab.key}
-                onClick={() => setActiveTab(tab.key)}
+                onClick={() => goToTab(tab.key)}
                 className={`px-4 py-3 text-xs font-bold flex items-center gap-2 border-b-2 whitespace-nowrap transition ${
                   active
                     ? 'border-amber-400 text-amber-400 bg-slate-800/60'
@@ -1158,7 +1235,7 @@ export default function PortalPage() {
                             <button
                               onClick={() => {
                                 setSelectedStoreId(row.store.id);
-                                setActiveTab('RECAP');
+                                goToTab('RECAP');
                               }}
                               className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs"
                             >
@@ -1668,15 +1745,38 @@ export default function PortalPage() {
                   </thead>
                   <tbody className="divide-y divide-slate-200">
                     {filteredPaidOuts.map((po: any) => (
-                      <tr key={po.id} className="hover:bg-slate-50">
+                      <tr key={po.id} className={`hover:bg-slate-50 ${po.voidedAt ? 'opacity-60' : ''}`}>
                         <td className="py-2.5 px-3 whitespace-nowrap">{po.date?.slice(0, 10)}</td>
                         <td className="py-2.5 px-3 font-semibold text-slate-800">
                           {po.nature?.name}
                         </td>
-                        <td className="py-2.5 px-3">{po.description}</td>
+                        <td className="py-2.5 px-3">
+                          <span className={po.voidedAt ? 'line-through' : ''}>{po.description}</span>
+                          {po.voidedAt && (
+                            <div className="text-[10px] text-red-700 font-semibold">
+                              VOID — {po.voidReason} ({po.voidedBy?.name})
+                            </div>
+                          )}
+                        </td>
                         <td className="py-2.5 px-3">{po.employeeName || '—'}</td>
-                        <td className="py-2.5 px-3 text-slate-500">{po.receiptFileName || '—'}</td>
-                        <td className="py-2.5 px-3 text-right font-bold">
+                        <td className="py-2.5 px-3 text-slate-500">
+                          <button
+                            onClick={() =>
+                              setAttachTarget({
+                                type: 'PAID_OUT',
+                                id: po.id,
+                                title: `Receipts — ${po.nature?.name} ${fmtCurrency(po.amount)}`,
+                                readOnly: recap.status === 'LOCKED' || !!po.voidedAt,
+                              })
+                            }
+                            className="no-print inline-flex items-center gap-1 hover:text-slate-900"
+                            title="View or attach receipts"
+                          >
+                            <Paperclip className="w-3.5 h-3.5" />
+                            {po.receiptFileName || 'Attach'}
+                          </button>
+                        </td>
+                        <td className={`py-2.5 px-3 text-right font-bold ${po.voidedAt ? 'line-through' : ''}`}>
                           {fmtCurrency(po.amount)}
                         </td>
                         <td className="py-2.5 px-3">
@@ -1703,7 +1803,7 @@ export default function PortalPage() {
                           )}
                         </td>
                         <td className="py-2.5 px-3 text-right no-print space-x-1 whitespace-nowrap">
-                          {po.approvalStatus === 'PENDING' && (
+                          {po.approvalStatus === 'PENDING' && !po.voidedAt && (
                             <>
                               <button
                                 onClick={() => handleDecidePaidOut(po.id, 'APPROVED')}
@@ -1719,7 +1819,16 @@ export default function PortalPage() {
                               </button>
                             </>
                           )}
-                          {recap.status !== 'LOCKED' && (
+                          {recap.status !== 'LOCKED' && !po.voidedAt && (
+                            <button
+                              onClick={() => handleVoidPaidOut(po.id)}
+                              className="p-1 text-slate-400 hover:text-red-600"
+                              title="Void (keeps the record, removes it from totals)"
+                            >
+                              <Ban className="w-3.5 h-3.5 inline" />
+                            </button>
+                          )}
+                          {recap.status !== 'LOCKED' && po.approvalStatus !== 'APPROVED' && !po.voidedAt && (
                             <button
                               onClick={() => handleDeletePaidOut(po.id)}
                               className="p-1 text-slate-400 hover:text-red-600"
@@ -1814,15 +1923,29 @@ export default function PortalPage() {
                   </thead>
                   <tbody className="divide-y divide-slate-200">
                     {(recap.paidIns || []).map((pi: any) => (
-                      <tr key={pi.id}>
+                      <tr key={pi.id} className={pi.voidedAt ? 'opacity-60' : ''}>
                         <td className="py-2 px-2">{pi.date?.slice(0, 10)}</td>
                         <td className="py-2 px-2 font-semibold">{pi.nature?.name}</td>
-                        <td className="py-2 px-2">{pi.description}</td>
-                        <td className="py-2 px-2 text-right font-bold text-emerald-700">
+                        <td className="py-2 px-2">
+                          <span className={pi.voidedAt ? 'line-through' : ''}>{pi.description}</span>
+                          {pi.voidedAt && (
+                            <div className="text-[10px] text-red-700 font-semibold">VOID — {pi.voidReason}</div>
+                          )}
+                        </td>
+                        <td className={`py-2 px-2 text-right font-bold text-emerald-700 ${pi.voidedAt ? 'line-through' : ''}`}>
                           {fmtCurrency(pi.amount)}
                         </td>
-                        <td className="py-2 px-2 text-right no-print">
-                          {recap.status !== 'LOCKED' && (
+                        <td className="py-2 px-2 text-right no-print whitespace-nowrap">
+                          {recap.status !== 'LOCKED' && !pi.voidedAt && (
+                            <button
+                              onClick={() => handleVoidPaidIn(pi.id)}
+                              className="text-slate-400 hover:text-red-600 mr-1"
+                              title="Void"
+                            >
+                              <Ban className="w-3.5 h-3.5 inline" />
+                            </button>
+                          )}
+                          {recap.status !== 'LOCKED' && !pi.voidedAt && (
                             <button
                               onClick={() => handleDeletePaidIn(pi.id)}
                               className="text-slate-400 hover:text-red-600"
@@ -2032,7 +2155,7 @@ export default function PortalPage() {
                             <button
                               onClick={() => {
                                 setSelectedWeekId(row.week.id);
-                                setActiveTab('RECAP');
+                                goToTab('RECAP');
                               }}
                               className="px-2.5 py-1 rounded bg-slate-900 text-white font-semibold text-[11px]"
                             >
@@ -2163,11 +2286,9 @@ export default function PortalPage() {
                     onChange={(e) => setExpCategory(e.target.value)}
                     className="w-full px-2.5 py-1.5 rounded border border-slate-300 text-xs bg-white"
                   >
-                    <option>Supplies and Maintenance</option>
-                    <option>Equipment &amp; Facilities</option>
-                    <option>Technology and POS</option>
-                    <option>Utilities &amp; Occupancy</option>
-                    <option>Local Store Marketing</option>
+                    {expenseCategories.map((c) => (
+                      <option key={c}>{c}</option>
+                    ))}
                   </select>
                 </div>
                 <div>
@@ -2240,6 +2361,18 @@ export default function PortalPage() {
                         <td className="py-3 px-3">
                           <div className="font-bold text-slate-900">{exp.vendor}</div>
                           <div className="text-[11px] text-slate-500">{exp.category}</div>
+                          <button
+                            onClick={() =>
+                              setAttachTarget({
+                                type: 'EXPENSE_REQUEST',
+                                id: exp.id,
+                                title: `Receipts — ${exp.vendor} ${fmtCurrency(exp.amount)}`,
+                              })
+                            }
+                            className="no-print mt-1 text-[11px] text-slate-500 hover:text-slate-900 inline-flex items-center gap-1"
+                          >
+                            <Paperclip className="w-3 h-3" /> {exp.receiptFileName || 'Attach receipt'}
+                          </button>
                         </td>
                         <td className="py-3 px-3">
                           <div>{exp.description}</div>
@@ -2488,6 +2621,44 @@ export default function PortalPage() {
         {/* TAB 6: STORES MASTER, SIGN-UP APPROVALS, ROLES & AUDIT (FR-1.01+) */}
         {/* ================================================================= */}
         {activeTab === 'ADMIN' && (
+          <div className="flex flex-wrap gap-2">
+            {(
+              [
+                { key: 'USERS', label: 'Users, Sign-Ups & Audit Log', icon: UserCheck, show: true },
+                { key: 'ROLES', label: 'Roles & Permissions', icon: ShieldCheck, show: can(user, 'role.manage', 'user.manage') },
+                { key: 'MASTER', label: 'Master Data & Approval Limits', icon: Database, show: true },
+                { key: 'STORES', label: 'Store Settings & Hours', icon: StoreIcon, show: true },
+              ] as const
+            )
+              .filter((t) => t.show)
+              .map((t) => {
+                const Icon = t.icon;
+                return (
+                  <button
+                    key={t.key}
+                    onClick={() => setAdminSection(t.key)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 border ${
+                      adminSection === t.key
+                        ? 'bg-slate-900 text-amber-400 border-slate-900'
+                        : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5" /> {t.label}
+                  </button>
+                );
+              })}
+          </div>
+        )}
+        {activeTab === 'ADMIN' && adminSection !== 'USERS' && (
+          <AdminConsoleView
+            user={user}
+            section={adminSection}
+            stores={stores}
+            showMessage={showMessage}
+            onStoresChanged={async () => setStores(await apiFetch('/master/stores'))}
+          />
+        )}
+        {activeTab === 'ADMIN' && adminSection === 'USERS' && (
           <div className="space-y-6">
             {/* Pending Sign-Up Requests (FR-1.21) */}
             <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
@@ -2800,6 +2971,69 @@ export default function PortalPage() {
         {/* ================================================================= */}
         {/* PHASE 2: INVENTORY, MCLANE ORDER GUIDE & FOOD COST (FR-2.01–2.18) */}
         {/* ================================================================= */}
+        {activeTab === 'APPROVALS' && (
+          <ApprovalsView
+            user={user}
+            stores={stores}
+            showMessage={showMessage}
+            onOpenInvoice={(id) => {
+              setOpenInvoiceId(id);
+              goToTab('PAYABLES');
+            }}
+            onOpenRecap={(storeId, weekId) => {
+              setSelectedStoreId(storeId);
+              setSelectedWeekId(weekId);
+              goToTab('RECAP');
+            }}
+          />
+        )}
+        {activeTab === 'PAYABLES' && (
+          <PayablesView
+            user={user}
+            stores={stores}
+            selectedStoreId={selectedStoreId}
+            showMessage={showMessage}
+            openInvoiceId={openInvoiceId}
+            onInvoiceOpened={() => setOpenInvoiceId(null)}
+          />
+        )}
+        {activeTab === 'WORKFORCE' && (
+          <WorkforceView
+            user={user}
+            stores={stores}
+            selectedStoreId={selectedStoreId}
+            selectedWeekId={selectedWeekId}
+            showMessage={showMessage}
+          />
+        )}
+        {activeTab === 'REPORTS' && (
+          <ReportsView
+            user={user}
+            stores={stores}
+            weeks={weeks}
+            selectedStoreId={selectedStoreId}
+            selectedWeekId={selectedWeekId}
+            showMessage={showMessage}
+          />
+        )}
+        {attachTarget && (
+          <AttachmentsModal
+            objectType={attachTarget.type}
+            objectId={attachTarget.id}
+            title={attachTarget.title}
+            readOnly={attachTarget.readOnly}
+            onClose={() => setAttachTarget(null)}
+            onChanged={() => {
+              if (attachTarget.type === 'PAID_OUT' && selectedStoreId && selectedWeekId) {
+                loadRecap(selectedStoreId, selectedWeekId);
+              } else if (attachTarget.type === 'EXPENSE_REQUEST') {
+                loadExpenses();
+              }
+            }}
+            showMessage={showMessage}
+          />
+        )}
+        {reasonPrompt.node}
         {activeTab === 'INVENTORY' && (
           <InventoryModuleView
             user={user}
