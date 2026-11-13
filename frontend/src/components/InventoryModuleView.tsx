@@ -20,7 +20,7 @@ import {
   Layers,
 } from 'lucide-react';
 import { apiFetch, can } from '@/lib/api';
-import { Modal, Field, inputCls, btnGhost, btnPrimary, useReasonPrompt } from './ui';
+import { Modal, Field, fmtDate, inputCls, btnGhost, btnPrimary, useReasonPrompt } from './ui';
 
 function fmtCurrency(val: number | undefined | null): string {
   const n = Number(val || 0);
@@ -83,13 +83,13 @@ export default function InventoryModuleView({
     '104821 | Buttermilk Biscuits Bake-in-Pan | CA-144EA | 55.25 | 8 | Freezer | FOOD | 5008 Bakery & Bread\n774120 | Hashbrown Shredded Potatoes | CA-6EA | 42.80 | 12 | Cooler | FOOD | 5015 Produce',
   );
 
-  // Produce price edit state (FR-2.04)
+  // Produce price edit state 
   const [editingProduceId, setEditingProduceId] = useState<string | null>(null);
   const [prodCasePrice, setProdCasePrice] = useState<string>('');
   const [prodPartialUnit, setProdPartialUnit] = useState<string>('');
   const [prodPartialPrice, setProdPartialPrice] = useState<string>('');
 
-  // Invoice / Credit Memo Form (FR-2.05, FR-2.06, FR-2.07)
+  // Invoice / Credit Memo Form 
   const [invVendor, setInvVendor] = useState('McLane Foodservice (DC 608 Lewisville)');
   const [invNo, setInvNo] = useState('');
   const [invPo, setInvPo] = useState('');
@@ -100,7 +100,7 @@ export default function InventoryModuleView({
   const [invFood, setInvFood] = useState('');
   const [invFile, setInvFile] = useState('');
 
-  // Waste & Transfer Forms (FR-2.17, FR-2.18)
+  // Waste & Transfer Forms 
   const [wasteItemId, setWasteItemId] = useState('');
   const [wasteDate, setWasteDate] = useState('2026-11-03');
   const [wasteCases, setWasteCases] = useState('1');
@@ -180,7 +180,7 @@ export default function InventoryModuleView({
         }),
       });
       setCountData(updated);
-      showMessage('ok', 'Inventory count line saved and Food Cost % recalculated (FR-2.10).');
+      showMessage('ok', 'Inventory count line saved and Food Cost % recalculated.');
     } catch (err: any) {
       showMessage('err', err.message);
     }
@@ -205,7 +205,7 @@ export default function InventoryModuleView({
       showMessage(
         'ok',
         status === 'SUBMITTED'
-          ? 'Monthly Inventory Count submitted and validated (FR-2.13)!'
+          ? 'Monthly Inventory Count submitted and validated!'
           : 'Monthly Food Cost parameters updated.',
       );
     } catch (err: any) {
@@ -329,7 +329,7 @@ export default function InventoryModuleView({
       setShowGuideImport(false);
       showMessage(
         'ok',
-        `McLane Order Guide imported: ${res.newCount} new, ${res.priceChangedCount} price change(s) flagged (FR-2.01, FR-2.02).`,
+        `McLane Order Guide imported: ${res.newCount} new, ${res.priceChangedCount} price change(s) flagged.`,
       );
     } catch (err: any) {
       showMessage('err', err.message);
@@ -348,7 +348,7 @@ export default function InventoryModuleView({
       });
       setEditingProduceId(null);
       await loadAllPhase2Data();
-      showMessage('ok', 'Produce case & partial prices updated by Office (FR-2.04).');
+      showMessage('ok', 'Produce case & partial prices updated by Office.');
     } catch (err: any) {
       showMessage('err', err.message);
     }
@@ -381,7 +381,7 @@ export default function InventoryModuleView({
       await loadAllPhase2Data();
       showMessage(
         'ok',
-        `${invType} recorded and synced into Weekly Recap automatically (FR-2.05 to FR-2.08).`,
+        `${invType} recorded and synced into Weekly Recap automatically (to).`,
       );
     } catch (err: any) {
       showMessage('err', err.message);
@@ -445,7 +445,7 @@ export default function InventoryModuleView({
       setWasteNotes('');
       setWastePhoto('');
       await loadAllPhase2Data();
-      showMessage('ok', 'Waste/Spoilage logged for insurance & food cost tracking (FR-2.18).');
+      showMessage('ok', 'Waste/Spoilage logged for insurance & food cost tracking.');
     } catch (err: any) {
       showMessage('err', err.message);
     }
@@ -470,7 +470,7 @@ export default function InventoryModuleView({
       await loadAllPhase2Data();
       showMessage(
         'ok',
-        'Inter-store product transfer recorded as Paid In on sender & Paid Out on receiver (FR-2.17).',
+        'Inter-store product transfer recorded as Paid In on sender & Paid Out on receiver.',
       );
     } catch (err: any) {
       showMessage('err', err.message);
@@ -517,11 +517,11 @@ export default function InventoryModuleView({
       <div className="no-print bg-white p-4 rounded-2xl border border-slate-200 shadow-sm flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap gap-2">
           {[
-            { key: 'COUNT', label: 'Monthly Count & Food Cost % (FR-2.09–2.15)', icon: ClipboardCheck },
-            { key: 'GUIDE', label: 'McLane Order Guide & Produce Prices (FR-2.01–2.04)', icon: Package },
-            { key: 'INVOICES', label: 'Invoices & Credit Memos (FR-2.05–2.08)', icon: FileText },
-            { key: 'ORDER', label: 'Suggested Order Review (FR-2.16)', icon: ShoppingCart },
-            { key: 'WASTE', label: 'Waste Log & Store Transfers (FR-2.17–2.18)', icon: ArrowLeftRight },
+            { key: 'COUNT', label: 'Monthly Count & Food Cost % (2.15)', icon: ClipboardCheck },
+            { key: 'GUIDE', label: 'McLane Order Guide & Produce Prices (2.04)', icon: Package },
+            { key: 'INVOICES', label: 'Invoices & Credit Memos (2.08)', icon: FileText },
+            { key: 'ORDER', label: 'Suggested Order Review ', icon: ShoppingCart },
+            { key: 'WASTE', label: 'Waste Log & Store Transfers (2.18)', icon: ArrowLeftRight },
           ].map((t) => {
             const Icon = t.icon;
             return (
@@ -555,11 +555,11 @@ export default function InventoryModuleView({
       </div>
 
       {/* =================================================================== */}
-      {/* SUB-TAB 1: MONTHLY INVENTORY COUNT & FOOD COST % (FR-2.09 to 2.15)  */}
+      {/* SUB-TAB 1: MONTHLY INVENTORY COUNT & FOOD COST % (to 2.15) */}
       {/* =================================================================== */}
       {subTab === 'COUNT' && countData && (
         <div className="space-y-6">
-          {/* Monthly Food Cost Formula Card (FR-2.11, FR-2.12, Section 7.3) */}
+          {/* Monthly Food Cost Formula Card (Section 7.3) */}
           <div className="bg-slate-900 text-white p-6 rounded-2xl shadow-lg space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
               <div>
@@ -568,7 +568,7 @@ export default function InventoryModuleView({
                   {countData.month}/{countData.year})
                 </h2>
                 <p className="text-xs text-slate-400">
-                  Formula (FR-2.12): (Opening Inventory + Net Food Purchases − Closing Inventory) ÷
+                  Formula: (Opening Inventory + Net Food Purchases − Closing Inventory) ÷
                   Monthly Sales
                 </p>
               </div>
@@ -612,7 +612,7 @@ export default function InventoryModuleView({
                   onClick={() => window.print()}
                   className="no-print px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold flex items-center gap-1 border border-slate-700"
                 >
-                  <Printer className="w-3.5 h-3.5" /> Printable Count Sheet (FR-2.15)
+                  <Printer className="w-3.5 h-3.5" /> Printable Count Sheet 
                 </button>
               </div>
             </div>
@@ -621,7 +621,6 @@ export default function InventoryModuleView({
               <div className="p-3.5 rounded-xl bg-slate-800/90 border border-slate-700">
                 <div className="text-slate-400 flex items-center justify-between">
                   <span>Opening Inv {countData.openingOverride != null ? '(Override)' : '(Locked)'}</span>
-                  <span className="text-[10px] text-amber-300">FR-2.11</span>
                 </div>
                 <div className="text-lg font-black mt-1">
                   {fmtCurrency(countData.effectiveOpening ?? countData.openingValue)}
@@ -698,12 +697,12 @@ export default function InventoryModuleView({
             </div>
           </div>
 
-          {/* Validation Warnings (FR-2.13) */}
+          {/* Validation Warnings */}
           {Array.isArray(countData.warnings) && countData.warnings.length > 0 && (
             <div className="p-4 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 space-y-1 text-xs">
               <div className="font-bold flex items-center gap-1.5">
                 <AlertTriangle className="w-4 h-4 text-amber-600" /> Pre-Submit Validation Checks
-                (FR-2.13):
+                :
               </div>
               <ul className="list-disc list-inside space-y-0.5">
                 {countData.warnings.map((w: string, i: number) => (
@@ -716,7 +715,7 @@ export default function InventoryModuleView({
           {/* Cross-Location Item Rollup (Demonstrates Biscuits 2 boxes Freezer + 36 packets Kitchen = 2.25 cases & Lemons = $58.21) */}
           <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
             <h3 className="font-bold text-sm text-slate-900">
-              Item Rollup Across Storage Locations (FR-2.09 &amp; FR-2.10 Acceptance Verification)
+              Item Rollup Across Storage Locations (Acceptance Verification)
             </h3>
             <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
               {Object.entries(itemRollup).map(([itemId, info]) => (
@@ -744,12 +743,12 @@ export default function InventoryModuleView({
             </div>
           </div>
 
-          {/* Count Entry Form & Counted By Signatures (FR-2.09, FR-2.10, FR-2.13) */}
+          {/* Count Entry Form & Counted By Signatures */}
           <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
               <div>
                 <h3 className="font-bold text-base text-slate-900">
-                  Storage Area Count Sheet (Box + Packet / Produce Case + Partial — FR-2.09)
+                  Storage Area Count Sheet (Box + Packet / Produce Case + Partial)
                 </h3>
                 <p className="text-xs text-slate-500">
                   Boxes accept whole or .25 / .50 / .75. Packets automatically divide by Pack Qty
@@ -777,7 +776,7 @@ export default function InventoryModuleView({
 
             {countData.status === 'LOCKED' && (
               <div className="p-3 rounded-xl bg-slate-100 border border-slate-200 text-xs text-slate-700 flex items-center gap-2">
-                <Lock className="w-4 h-4" /> This month is closed{countData.closedAt ? ` (${String(countData.closedAt).slice(0, 10)})` : ''}. Reopen it to make corrections.
+                <Lock className="w-4 h-4" /> This month is closed{countData.closedAt ? ` (${fmtDate(countData.closedAt)})` : ''}. Reopen it to make corrections.
               </div>
             )}
 
@@ -1014,7 +1013,7 @@ export default function InventoryModuleView({
               </table>
             </div>
 
-            {/* Counted By Signatures per Storage Area (FR-2.13) */}
+            {/* Counted By Signatures per Storage Area */}
             <div className="pt-4 border-t border-slate-200 grid sm:grid-cols-5 gap-3 items-end">
               <div>
                 <label className="block text-[11px] font-bold text-slate-700 mb-1">
@@ -1065,7 +1064,7 @@ export default function InventoryModuleView({
                 disabled={countData.status === 'LOCKED'}
                 className="no-print py-2 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow disabled:opacity-40"
               >
-                Submit Monthly Count (FR-2.13)
+                Submit Monthly Count 
               </button>
             </div>
           </div>
@@ -1106,25 +1105,25 @@ export default function InventoryModuleView({
       {reasonPrompt.node}
 
       {/* =================================================================== */}
-      {/* SUB-TAB 2: MCLANE ORDER GUIDE & PRODUCE PRICE SHEET (FR-2.01–2.04)  */}
+      {/* SUB-TAB 2: MCLANE ORDER GUIDE & PRODUCE PRICE SHEET (2.04) */}
       {/* =================================================================== */}
       {subTab === 'GUIDE' && (
         <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
             <div>
               <h3 className="font-bold text-base text-slate-900">
-                McLane Order Guide &amp; Produce Price Master (FR-2.01 to FR-2.04)
+                McLane Order Guide &amp; Produce Price Master (to)
               </h3>
               <p className="text-xs text-slate-500">
                 Flags New Items, Price Changes (with previous price shown), and Dropped Items.
-                Office users can update Produce prices; store users are blocked (FR-2.04).
+                Office users can update Produce prices; store users are blocked.
               </p>
             </div>
             <button
               onClick={() => setShowGuideImport(true)}
               className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs flex items-center gap-1.5"
             >
-              <Upload className="w-3.5 h-3.5" /> Import OrderGuideWorksheet (FR-2.01)
+              <Upload className="w-3.5 h-3.5" /> Import OrderGuideWorksheet 
             </button>
           </div>
 
@@ -1137,8 +1136,8 @@ export default function InventoryModuleView({
                   <th className="py-2.5 px-3">Home Area &amp; GL</th>
                   <th className="py-2.5 px-3">UOM &amp; Pack Qty</th>
                   <th className="py-2.5 px-3 text-right">Case Price</th>
-                  <th className="py-2.5 px-3">Produce Partial (FR-2.04)</th>
-                  <th className="py-2.5 px-3">Change Flag (FR-2.02)</th>
+                  <th className="py-2.5 px-3">Produce Partial </th>
+                  <th className="py-2.5 px-3">Change Flag </th>
                   <th className="py-2.5 px-3 text-right">Office Action</th>
                 </tr>
               </thead>
@@ -1232,7 +1231,7 @@ export default function InventoryModuleView({
                           )
                         ) : (
                           <span className="text-[10px] text-slate-400 font-semibold">
-                            Office Only (FR-2.04)
+                            Office Only 
                           </span>
                         ))}
                     </td>
@@ -1245,17 +1244,17 @@ export default function InventoryModuleView({
       )}
 
       {/* =================================================================== */}
-      {/* SUB-TAB 3: INVOICES & CREDIT MEMOS (FR-2.05 to FR-2.08)             */}
+      {/* SUB-TAB 3: INVOICES & CREDIT MEMOS (to) */}
       {/* =================================================================== */}
       {subTab === 'INVOICES' && (
         <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-5">
           <div>
             <h3 className="font-bold text-base text-slate-900">
-              McLane &amp; Produce Invoices and Credit Memos (FR-2.05 to FR-2.08)
+              McLane &amp; Produce Invoices and Credit Memos (to)
             </h3>
             <p className="text-xs text-slate-500">
               Non-Food is calculated as Total − Food. Invoices automatically update the matching
-              Denny&apos;s Week Recap (FR-2.08).
+              Denny&apos;s Week Recap.
             </p>
           </div>
 
@@ -1287,7 +1286,7 @@ export default function InventoryModuleView({
                 className="w-full px-2.5 py-1.5 rounded border border-amber-300 bg-white font-bold"
               >
                 <option value="INVOICE">INVOICE</option>
-                <option value="CREDIT">CREDIT MEMO (FR-2.06)</option>
+                <option value="CREDIT">CREDIT MEMO </option>
               </select>
             </div>
             <div>
@@ -1342,7 +1341,7 @@ export default function InventoryModuleView({
             {invType === 'CREDIT' ? (
               <div>
                 <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                  McLane Exception Reason (FR-2.06)
+                  McLane Exception Reason 
                 </label>
                 <select
                   value={invReason}
@@ -1398,7 +1397,7 @@ export default function InventoryModuleView({
             <tbody className="divide-y divide-slate-200">
               {invoices.map((inv) => (
                 <tr key={inv.id}>
-                  <td className="py-2.5 px-3">{inv.date?.slice(0, 10)}</td>
+                  <td className="py-2.5 px-3">{fmtDate(inv.date)}</td>
                   <td className="py-2.5 px-3 font-semibold">{inv.vendorName}</td>
                   <td className="py-2.5 px-3 font-mono font-bold">{inv.invoiceNo}</td>
                   <td className="py-2.5 px-3">
@@ -1433,14 +1432,14 @@ export default function InventoryModuleView({
       )}
 
       {/* =================================================================== */}
-      {/* SUB-TAB 4: SUGGESTED ORDER REVIEW (FR-2.16)                         */}
+      {/* SUB-TAB 4: SUGGESTED ORDER REVIEW */}
       {/* =================================================================== */}
       {subTab === 'ORDER' && (
         <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
             <div>
               <h3 className="font-bold text-base text-slate-900">
-                Suggested Order Guide &amp; GM Confirmation (FR-2.16)
+                Suggested Order Guide &amp; GM Confirmation 
               </h3>
               <p className="text-xs text-slate-500">
                 Suggested Order = Build-To Level − On Hand, adjusted by 4-Week Average Usage.
@@ -1510,15 +1509,15 @@ export default function InventoryModuleView({
       )}
 
       {/* =================================================================== */}
-      {/* SUB-TAB 5: WASTE / SPOILAGE LOG & STORE TRANSFERS (FR-2.17 & 2.18)  */}
+      {/* SUB-TAB 5: WASTE / SPOILAGE LOG & STORE TRANSFERS (2.18) */}
       {/* =================================================================== */}
       {subTab === 'WASTE' && (
         <div className="grid lg:grid-cols-2 gap-6">
-          {/* Waste & Spoilage Log (FR-2.18) */}
+          {/* Waste & Spoilage Log */}
           <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
             <div>
               <h3 className="font-bold text-sm text-slate-900">
-                Waste &amp; Spoilage Log for Insurance Claims (FR-2.18)
+                Waste &amp; Spoilage Log for Insurance Claims 
               </h3>
               <p className="text-xs text-slate-500">
                 Tracks equipment-breakdown spoilage and kitchen waste with photo references.
@@ -1601,7 +1600,7 @@ export default function InventoryModuleView({
               <tbody className="divide-y divide-slate-200">
                 {wasteLogs.map((w) => (
                   <tr key={w.id}>
-                    <td className="py-2 px-2">{w.date?.slice(0, 10)}</td>
+                    <td className="py-2 px-2">{fmtDate(w.date)}</td>
                     <td className="py-2 px-2 font-semibold">{w.item?.description}</td>
                     <td className="py-2 px-2">
                       <div>{w.reason}</div>
@@ -1619,11 +1618,11 @@ export default function InventoryModuleView({
             </table>
           </div>
 
-          {/* Inter-Store Transfers (FR-2.17) */}
+          {/* Inter-Store Transfers */}
           <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
             <div>
               <h3 className="font-bold text-sm text-slate-900">
-                Inter-Store Product Transfers (FR-2.17)
+                Inter-Store Product Transfers 
               </h3>
               <p className="text-xs text-slate-500">
                 Automatically records Paid In on sending store and Paid Out on receiving store.
@@ -1701,7 +1700,7 @@ export default function InventoryModuleView({
               <tbody className="divide-y divide-slate-200">
                 {transfers.map((t) => (
                   <tr key={t.id}>
-                    <td className="py-2 px-2">{t.date?.slice(0, 10)}</td>
+                    <td className="py-2 px-2">{fmtDate(t.date)}</td>
                     <td className="py-2 px-2 font-bold">
                       #{t.fromStore?.storeNo} → #{t.toStore?.storeNo}
                     </td>
@@ -1721,7 +1720,7 @@ export default function InventoryModuleView({
         <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-lg w-full p-6 space-y-4">
             <h3 className="font-bold text-base text-slate-900">
-              Import McLane OrderGuideWorksheet Rows (FR-2.01 &amp; FR-2.02)
+              Import McLane OrderGuideWorksheet Rows
             </h3>
             <p className="text-xs text-slate-600">
               Format: <code>Item# | Description | UOM | CasePrice | BuildTo | Area | Category | GL</code>.

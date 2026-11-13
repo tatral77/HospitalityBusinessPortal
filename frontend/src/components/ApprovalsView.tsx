@@ -173,7 +173,7 @@ export default function ApprovalsView({
                             disabled={busyId === i.id || i.selfRequested}
                             onClick={() => decide(i, 'APPROVED')}
                             className="px-2 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px] disabled:opacity-40"
-                            title={i.selfRequested ? 'No one approves their own request (FR-1.24)' : 'Approve'}
+                            title={i.selfRequested? 'No one approves their own request ': 'Approve'}
                           >
                             <CheckCircle2 className="w-3 h-3 inline" /> Approve
                           </button>

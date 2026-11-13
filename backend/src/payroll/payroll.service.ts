@@ -296,7 +296,7 @@ export class PayrollService {
         .map((l) => `${l.employee.name} (Corp ID: ${l.employee.corporateId})`)
         .join(', ');
       throw new BadRequestException(
-        `ADP EPI Export Blocked (FR-3.05): Employee(s) missing ADP File # mapping: ${names}. Please map Corporate ID to ADP File # before exporting.`,
+        `ADP EPI Export Blocked: Employee(s) missing ADP File # mapping: ${names}. Please map Corporate ID to ADP File # before exporting.`,
       );
     }
 
@@ -306,7 +306,7 @@ export class PayrollService {
         .map((l) => `${l.employee.name} ($${l.rate} vs Master $${l.masterRate})`)
         .join(', ');
       throw new BadRequestException(
-        `ADP EPI Export Blocked (FR-3.05): Pay rate mismatch detected for: ${names}.`,
+        `ADP EPI Export Blocked: Pay rate mismatch detected for: ${names}.`,
       );
     }
 
@@ -721,7 +721,7 @@ export class PayrollService {
     );
     if (incompleteRequired.length > 0) {
       throw new BadRequestException(
-        `Cannot schedule ${emp.name} (FR-3.12): ${incompleteRequired.length} required onboarding item(s) are still incomplete (${incompleteRequired.map((t) => t.taskType).join(', ')}).`,
+        `Cannot schedule ${emp.name}: ${incompleteRequired.length} required onboarding item(s) are still incomplete (${incompleteRequired.map((t) => t.taskType).join(', ')}).`,
       );
     }
 

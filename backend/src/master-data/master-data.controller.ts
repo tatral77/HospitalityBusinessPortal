@@ -131,6 +131,18 @@ export class MasterDataController {
     return this.md.saveJobTitle(req.user, body, id);
   }
 
+  // Dashboard cards ------------------------------------------------------------
+  @Get('dashboard-cards')
+  listDashboardCards() {
+    return this.md.listDashboardCards();
+  }
+
+  @Patch('dashboard-cards/:key')
+  @RequirePermission('dashboardcards.manage')
+  updateDashboardCard(@Request() req: any, @Param('key') key: string, @Body() body: any) {
+    return this.md.saveDashboardCard(req.user, key, body);
+  }
+
   // Stores -------------------------------------------------------------------
   @Get('stores/:id/hours')
   getHours(@Request() req: any, @Param('id') id: string) {

@@ -86,7 +86,7 @@ export default function HomePage() {
   const [authError, setAuthError] = useState('');
   const [authLoading, setAuthLoading] = useState(false);
 
-  // Signup state (FR-1.21)
+  // Signup state 
   const [signupName, setSignupName] = useState('');
   const [signupEmail, setSignupEmail] = useState('');
   const [signupPassword, setSignupPassword] = useState('');
@@ -155,7 +155,7 @@ export default function HomePage() {
 
   return (
     <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
-      {/* Top Navbar (FR-1.20) */}
+      {/* Top Navbar */}
       <header className="sticky top-0 z-30 bg-slate-900 text-white border-b border-slate-800 shadow-md">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
           <div className="flex items-center gap-3">
@@ -298,7 +298,7 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* Portfolio Stores Section (Section 2.1 & FR-1.20 & FR-1.26) */}
+      {/* Portfolio Stores Section (Section 2.1) */}
       <section id="stores" className="py-16 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between mb-8 gap-4">
           <div>
@@ -460,7 +460,7 @@ export default function HomePage() {
                 onClick={() => setAuthModal('SIGNUP')}
                 className="text-xs font-bold px-4 py-2.5 rounded-lg bg-slate-900 text-white hover:bg-slate-800 transition"
               >
-                New Staff Portal Sign-Up (FR-1.21)
+                New Staff Portal Sign-Up 
               </button>
             </div>
           </div>
@@ -513,7 +513,7 @@ export default function HomePage() {
                 <h3 className="font-bold text-lg text-slate-900">
                   {authModal === 'LOGIN'
                     ? 'Sign In to Restaurant Portal'
-                    : 'Request Portal Account (FR-1.21)'}
+                    : 'Request Portal Account '}
                 </h3>
               </div>
               <button
@@ -566,7 +566,7 @@ export default function HomePage() {
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    MFA Code (Required for Owner, Director of Ops &amp; Accountant — FR-1.03)
+                    MFA Code (Required for Owner, Director of Ops &amp; Accountant)
                   </label>
                   <input
                     type="text"
@@ -627,7 +627,7 @@ export default function HomePage() {
             ) : (
               <form onSubmit={handleSignup} className="space-y-3.5">
                 <p className="text-xs text-slate-500">
-                  Per <strong>FR-1.21</strong>, Sign Up creates a pending request. The Owner or
+                  Signing up creates a pending request. The Owner or
                   Director of Operations will approve your request and assign your role and stores.
                 </p>
                 <div>

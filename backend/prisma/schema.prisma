@@ -1420,6 +1420,18 @@ model JobTitle {
   sortOrder   Int     @default(0)
 }
 
+// Admin-editable overrides for the Dashboard's module cards (frontend TabKey
+// per key). Security (who can see a module) and icon stay hardcoded in the
+// frontend's MODULE_CATALOG — this only controls visibility and display text,
+// same soft-toggle convention as every other lookup table here (no delete).
+model DashboardCardConfig {
+  id        String  @id @default(uuid())
+  key       String  @unique
+  label     String? // null = use the frontend's default en/es label
+  active    Boolean @default(true)
+  sortOrder Int     @default(0)
+}
+
 model EmployeeStatusHistory {
   id          String   @id @default(uuid())
   employeeId  String

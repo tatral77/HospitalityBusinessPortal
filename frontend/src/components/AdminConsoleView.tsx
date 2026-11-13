@@ -4,14 +4,34 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Building2, Clock, Plus, Save, ShieldCheck, Trash2, UserCog } from 'lucide-react';
 import { apiFetch, can } from '@/lib/api';
 import { Card, EmptyRow, Field, Modal, StatusBadge, SubTabs, btnAccent, btnGhost, btnPrimary, fmtMoney, inputCls, theadCls, thCls } from './ui';
+import DashboardCardsPanel from './DashboardCardsPanel';
 
-export type AdminSection = 'ROLES' | 'MASTER' | 'STORES';
+export type AdminSection = 'ROLES' | 'MASTER' | 'STORES' | 'CARDS';
 type Notify = (type: 'ok' | 'err', text: string) => void;
 
-export default function AdminConsoleView({ user, section, stores, showMessage, onStoresChanged }: { user: any; section: AdminSection; stores: any[]; showMessage: Notify; onStoresChanged: () => void }) {
+export default function AdminConsoleView({
+  user,
+  section,
+  stores,
+  entities,
+  showMessage,
+  onStoresChanged,
+  moduleCatalog,
+  onCardsChanged,
+}: {
+  user: any;
+  section: AdminSection;
+  stores: any[];
+  entities?: any[];
+  showMessage: Notify;
+  onStoresChanged: () => void;
+  moduleCatalog?: { key: string; en: string }[];
+  onCardsChanged?: () => void;
+}) {
   if (section === 'ROLES') return <RolesPanel user={user} showMessage={showMessage} />;
   if (section === 'MASTER') return <MasterDataPanel user={user} stores={stores} showMessage={showMessage} />;
-  return <StoresPanel user={user} stores={stores} showMessage={showMessage} onStoresChanged={onStoresChanged} />;
+  if (section === 'CARDS') return <DashboardCardsPanel user={user} showMessage={showMessage} moduleCatalog={moduleCatalog || []} onSaved={onCardsChanged} />;
+  return <StoresPanel user={user} stores={stores} entities={entities || []} showMessage={showMessage} onStoresChanged={onStoresChanged} />;
 }
 
 // ============================================================================ Roles & permissions
@@ -793,11 +813,39 @@ function SimpleListEditor({
 // ============================================================================ Stores & hours
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
-function StoresPanel({ user, stores, showMessage, onStoresChanged }: { user: any; stores: any[]; showMessage: Notify; onStoresChanged: () => void }) {
+const BLANK_NEW_STORE = {
+  storeNo: '',
+  dennysRestaurantNo: '',
+  name: '',
+  city: '',
+  state: '',
+  address: '',
+  phone: '',
+  email: '',
+  entityId: '',
+};
+
+function StoresPanel({ user, stores, entities, showMessage, onStoresChanged }: { user: any; stores: any[]; entities: any[]; showMessage: Notify; onStoresChanged: () => void }) {
   const [storeId, setStoreId] = useState(stores[0]?.id || '');
   const [settings, setSettings] = useState<any>(null);
   const [hours, setHours] = useState<any[]>([]);
+  const [showAddStore, setShowAddStore] = useState(false);
+  const [newStore, setNewStore] = useState({ ...BLANK_NEW_STORE, entityId: entities[0]?.id || '' });
   const canEdit = can(user, 'store.manage');
+
+  async function createStore(e: React.FormEvent) {
+    e.preventDefault();
+    try {
+      const created = await apiFetch('/master/stores', { method: 'POST', body: JSON.stringify(newStore) });
+      showMessage('ok', `Store #${created.storeNo} created.`);
+      setNewStore({ ...BLANK_NEW_STORE, entityId: entities[0]?.id || '' });
+      setShowAddStore(false);
+      onStoresChanged();
+      setStoreId(created.id);
+    } catch (e: any) {
+      showMessage('err', e.message);
+    }
+  }
 
   useEffect(() => {
     const s = stores.find((x) => x.id === storeId);
@@ -817,11 +865,72 @@ function StoresPanel({ user, stores, showMessage, onStoresChanged }: { user: any
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [storeId, stores]);
 
+  const addStoreCard = canEdit && (
+    <Card
+      title={<span className="flex items-center gap-2"><Building2 className="w-4 h-4 text-emerald-600" /> Add Store</span>}
+      actions={
+        <button onClick={() => setShowAddStore((v) => !v)} className={btnAccent}>
+          <Plus className="w-3.5 h-3.5" /> {showAddStore ? 'Cancel' : 'Add Store'}
+        </button>
+      }
+    >
+      {showAddStore && (
+        <form onSubmit={createStore} className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          {([
+            ['storeNo', 'Store #'],
+            ['dennysRestaurantNo', "Denny's #"],
+            ['name', 'Store name'],
+            ['city', 'City'],
+            ['state', 'State'],
+            ['address', 'Address'],
+            ['phone', 'Phone'],
+            ['email', 'Email'],
+          ] as const).map(([key, label]) => (
+            <Field key={key} label={label}>
+              <input
+                required
+                value={(newStore as any)[key]}
+                onChange={(e) => setNewStore({ ...newStore, [key]: e.target.value })}
+                className={inputCls}
+              />
+            </Field>
+          ))}
+          <Field label="Legal Entity">
+            <select
+              required
+              value={newStore.entityId}
+              onChange={(e) => setNewStore({ ...newStore, entityId: e.target.value })}
+              className={inputCls}
+            >
+              <option value="">Choose…</option>
+              {entities.map((en) => (
+                <option key={en.id} value={en.id}>{en.legalName}</option>
+              ))}
+            </select>
+          </Field>
+          <div className="flex items-end">
+            <button type="submit" className={btnAccent}>
+              <Save className="w-3.5 h-3.5" /> Create Store
+            </button>
+          </div>
+        </form>
+      )}
+    </Card>
+  );
+
   const store = stores.find((x) => x.id === storeId);
-  if (!store || !settings) return <Card><div className="text-xs text-slate-400">No stores.</div></Card>;
+  if (!store || !settings) {
+    return (
+      <div className="space-y-6">
+        {addStoreCard}
+        <Card><div className="text-xs text-slate-400">No stores yet.</div></Card>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
+      {addStoreCard}
       <div className="flex flex-wrap gap-2">
         {stores.map((s) => (
           <button

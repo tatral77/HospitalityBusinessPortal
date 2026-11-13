@@ -83,12 +83,12 @@ export class ExpensesService {
       approvedById = user.id;
       approvedAt = new Date();
       approvalComment =
-        dto.ownerNote?.trim() || 'Owner-requested & logged as Owner-approved (FR-1.24)';
+        dto.ownerNote?.trim() || 'Owner-requested & logged as Owner-approved';
     } else if (user.primaryRole === Role.DIR_OPS) {
       // Goes to next level up -> OWNER
       requiredLevel = ApprovalLevel.OWNER;
     } else if (user.primaryRole === Role.GM || user.primaryRole === Role.MUM) {
-      // If GM requests <= $100, since no one approves their own request (FR-1.24), it routes to DIR_OPS
+      // If GM requests <= $100, since no one approves their own request, it routes to DIR_OPS
       if (requiredLevel === ApprovalLevel.GM) {
         requiredLevel = ApprovalLevel.DIR_OPS;
       }
@@ -160,7 +160,7 @@ export class ExpensesService {
     // FR-1.24: No one approves their own request
     if (exp.requesterId === user.id && user.primaryRole !== Role.OWNER) {
       throw new ForbiddenException(
-        'No one may approve their own expense request; it must be approved by the next level up (FR-1.24).',
+        'No one may approve their own expense request; it must be approved by the next level up.',
       );
     }
 
@@ -168,7 +168,7 @@ export class ExpensesService {
 
     if (exp.requiredLevel === ApprovalLevel.OWNER && effectiveRole !== Role.OWNER) {
       throw new ForbiddenException(
-        `This expense ($${exp.amount.toFixed(2)}) requires Owner approval (FR-1.11 / FR-1.24).`,
+        `This expense ($${exp.amount.toFixed(2)}) requires Owner approval.`,
       );
     }
 
@@ -178,7 +178,7 @@ export class ExpensesService {
       effectiveRole !== Role.OWNER
     ) {
       throw new ForbiddenException(
-        `This expense ($${exp.amount.toFixed(2)}) requires Director of Operations or Owner approval (FR-1.11).`,
+        `This expense ($${exp.amount.toFixed(2)}) requires Director of Operations or Owner approval.`,
       );
     }
 
@@ -266,7 +266,7 @@ export class ExpensesService {
   ) {
     if (user.primaryRole !== Role.ACCOUNTANT && user.primaryRole !== Role.OWNER) {
       throw new ForbiddenException(
-        'Only the Accountant (or Owner) can record expense payments (FR-1.23).',
+        'Only the Accountant (or Owner) can record expense payments.',
       );
     }
 
@@ -315,7 +315,7 @@ export class ExpensesService {
   async markBooked(user: any, expenseId: string, dto: { glCode: string }) {
     if (user.primaryRole !== Role.ACCOUNTANT && user.primaryRole !== Role.OWNER) {
       throw new ForbiddenException(
-        'Only the Accountant (or Owner) can book expenses into the ledger (FR-1.23).',
+        'Only the Accountant (or Owner) can book expenses into the ledger.',
       );
     }
 

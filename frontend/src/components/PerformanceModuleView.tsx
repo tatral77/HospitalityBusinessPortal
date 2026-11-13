@@ -15,6 +15,7 @@ import {
   FileText,
 } from 'lucide-react';
 import { apiFetch } from '@/lib/api';
+import { fmtDate } from './ui';
 
 interface PerformanceProps {
   user: any;
@@ -41,13 +42,13 @@ export default function PerformanceModuleView({
   const [facilitiesData, setFacilitiesData] = useState<any>(null);
   const [growthData, setGrowthData] = useState<any>(null);
 
-  // Action Plan Task Form (FR-5.06)
+  // Action Plan Task Form 
   const [taskTitle, setTaskTitle] = useState('');
   const [taskSourceType, setTaskSourceType] = useState('KPI_RED');
   const [taskAssignedGm, setTaskAssignedGm] = useState('Carlos Mendez');
   const [taskDesc, setTaskDesc] = useState('');
 
-  // Work Order Form (FR-5.08)
+  // Work Order Form 
   const [woIssue, setWoIssue] = useState('');
   const [woVendor, setWoVendor] = useState('Brazos Valley Commercial Refrigeration');
   const [woCost, setWoCost] = useState('350');
@@ -88,7 +89,7 @@ export default function PerformanceModuleView({
       setScorecardData(updated);
       setTaskTitle('');
       setTaskDesc('');
-      showMessage('ok', 'GM Action Plan Task created and published to Director of Operations board (FR-5.06).');
+      showMessage('ok', 'GM Action Plan Task created and published to Director of Operations board.');
     } catch (err: any) {
       showMessage('err', err.message);
     }
@@ -122,7 +123,7 @@ export default function PerformanceModuleView({
       });
       setFacilitiesData(updated);
       setWoIssue('');
-      showMessage('ok', 'Equipment Work Order logged (FR-5.08).');
+      showMessage('ok', 'Equipment Work Order logged.');
     } catch (err: any) {
       showMessage('err', err.message);
     }
@@ -135,7 +136,7 @@ export default function PerformanceModuleView({
         body: JSON.stringify({ itemIndex }),
       });
       setGrowthData(updated);
-      showMessage('ok', 'Acquisition due-diligence / onboarding checklist updated (FR-5.20 & FR-5.15).');
+      showMessage('ok', 'Acquisition due-diligence / onboarding checklist updated.');
     } catch (err: any) {
       showMessage('err', err.message);
     }
@@ -151,7 +152,7 @@ export default function PerformanceModuleView({
               PHASE 5
             </span>
             <h2 className="text-lg font-extrabold text-slate-900">
-              Brand Scorecard, Reviews, Audits, Equipment, Leases &amp; M&amp;A Growth (FR-5.01 – FR-5.20)
+              Brand Scorecard, Reviews, Audits, Equipment, Leases &amp; M&amp;A Growth 
             </h2>
           </div>
           <p className="text-xs text-slate-500 mt-1">
@@ -163,10 +164,10 @@ export default function PerformanceModuleView({
 
         <div className="flex flex-wrap gap-1.5">
           {[
-            { key: 'SCORECARD', label: '1. Brand KPI Scorecard & Speed of Service (FR-5.01–5.03)', icon: Award },
-            { key: 'REVIEWS_AUDITS', label: '2. Google Reviews, Steritech Audits & Action Plans (FR-5.04–5.06)', icon: Star },
-            { key: 'FACILITIES', label: '3. Equipment, McGriff Insurance, Leases & Vault (FR-5.07–5.18)', icon: Wrench },
-            { key: 'GROWTH', label: '4. Marketing Relaunch, 360 Pricing & M&A Pipeline (FR-5.13–5.20)', icon: Megaphone },
+            { key: 'SCORECARD', label: '1. Brand KPI Scorecard & Speed of Service (5.03)', icon: Award },
+            { key: 'REVIEWS_AUDITS', label: '2. Google Reviews, Steritech Audits & Action Plans (5.06)', icon: Star },
+            { key: 'FACILITIES', label: '3. Equipment, McGriff Insurance, Leases & Vault (5.18)', icon: Wrench },
+            { key: 'GROWTH', label: '4. Marketing Relaunch, 360 Pricing & M&A Pipeline (5.20)', icon: Megaphone },
           ].map((t) => {
             const Icon = t.icon;
             return (
@@ -188,14 +189,14 @@ export default function PerformanceModuleView({
       </div>
 
       {/* ===================================================================== */}
-      {/* SUB-TAB 1: FRANCHISE KPI SCORECARD & SPEED OF SERVICE (FR-5.01–5.03)  */}
+      {/* SUB-TAB 1: FRANCHISE KPI SCORECARD & SPEED OF SERVICE (5.03) */}
       {/* ===================================================================== */}
       {subTab === 'SCORECARD' && scorecardData && (
         <div className="space-y-6">
           <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
             <div>
               <h3 className="font-bold text-base text-slate-900">
-                Denny&apos;s Franchise Dashboard Monthly KPI Scorecard (FR-5.01)
+                Denny&apos;s Franchise Dashboard Monthly KPI Scorecard 
               </h3>
               <p className="text-xs text-slate-500">
                 Compared against DMA Average BBI (80.5%) and System Top 20% BBI (89.0%) + System Ignite Benchmark (87.0%).
@@ -286,11 +287,11 @@ export default function PerformanceModuleView({
             </div>
           </div>
 
-          {/* Speed of Service & Daypart Sales Pattern (FR-5.02 & FR-5.03) */}
+          {/* Speed of Service & Daypart Sales Pattern */}
           <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
             <div>
               <h3 className="font-bold text-sm text-slate-900">
-                Speed of Service by Daypart &amp; Xformity Day-Part Sales Pattern (FR-5.02 &amp; FR-5.03)
+                Speed of Service by Daypart &amp; Xformity Day-Part Sales Pattern
               </h3>
               <p className="text-xs text-slate-500">
                 Standards enforced: Table Turn ≤ 40 min · Ticket Time ≤ 11 min · Cook Time ≤ 10 min.
@@ -363,12 +364,12 @@ export default function PerformanceModuleView({
       {/* ===================================================================== */}
       {subTab === 'REVIEWS_AUDITS' && scorecardData && (
         <div className="space-y-6">
-          {/* Cross-Store Review Theme Matrix & Reviews (FR-5.04) */}
+          {/* Cross-Store Review Theme Matrix & Reviews */}
           <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h3 className="font-bold text-sm text-slate-900">
-                  Multi-Store Google Review Log &amp; Theme Matrix (FR-5.04)
+                  Multi-Store Google Review Log &amp; Theme Matrix 
                 </h3>
                 <p className="text-xs text-slate-500">
                   Tracks guest sentiment across Slow Service, Cold Food, Cleanliness, To-Go Accuracy, and Value.
@@ -424,11 +425,11 @@ export default function PerformanceModuleView({
             </div>
           </div>
 
-          {/* Steritech / RRA / Health Audits (FR-5.05) & Director of Ops Action Plans (FR-5.06) */}
+          {/* Steritech / RRA / Health Audits & Director of Ops Action Plans */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
               <h3 className="font-bold text-sm text-slate-900">
-                Steritech Brand Protection, RRA, Fire &amp; Health Audits (FR-5.05)
+                Steritech Brand Protection, RRA, Fire &amp; Health Audits 
               </h3>
               {(scorecardData.audits || []).map((a: any) => (
                 <div key={a.id} className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2 text-xs">
@@ -447,7 +448,7 @@ export default function PerformanceModuleView({
                           Priority: {f.priority} {f.repeatFinding ? '(REPEAT)' : ''}
                         </span>
                         <span className="font-semibold text-slate-500">
-                          Due: {f.dueOn?.slice(0, 10)} · {f.status}
+                          Due: {fmtDate(f.dueOn)} · {f.status}
                         </span>
                       </div>
                       <div>{f.findingText}</div>
@@ -460,10 +461,10 @@ export default function PerformanceModuleView({
               ))}
             </div>
 
-            {/* Action Plan Board (FR-5.06) */}
+            {/* Action Plan Board */}
             <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
               <h3 className="font-bold text-sm text-slate-900">
-                Director of Operations GM Action Plan Tracker (FR-5.06)
+                Director of Operations GM Action Plan Tracker 
               </h3>
               <div className="space-y-2">
                 {(scorecardData.actionTasks || []).map((t: any) => (
@@ -473,7 +474,7 @@ export default function PerformanceModuleView({
                         #{t.store?.storeNo} · {t.sourceType}
                       </span>
                       <span className="font-bold text-slate-700">
-                        Assigned GM: {t.assignedGm} · Due {t.dueOn?.slice(0, 10)}
+                        Assigned GM: {t.assignedGm} · Due {fmtDate(t.dueOn)}
                       </span>
                     </div>
                     <div className="font-bold text-slate-900">{t.title}</div>
@@ -530,10 +531,10 @@ export default function PerformanceModuleView({
       {/* ===================================================================== */}
       {subTab === 'FACILITIES' && facilitiesData && (
         <div className="space-y-6">
-          {/* Equipment Register & Work Orders (FR-5.07 & FR-5.08) */}
+          {/* Equipment Register & Work Orders */}
           <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
             <h3 className="font-bold text-sm text-slate-900">
-              Store Equipment Register (30-Month Oven Warranty Tracking) &amp; Repair Work Orders (FR-5.07 &amp; FR-5.08)
+              Store Equipment Register (30-Month Oven Warranty Tracking) &amp; Repair Work Orders
             </h3>
             <div className="overflow-x-auto">
               <table className="w-full text-xs text-left">
@@ -560,9 +561,9 @@ export default function PerformanceModuleView({
                       </td>
                       <td className="py-2 px-3 font-mono">{eq.serialNo}</td>
                       <td className="py-2 px-3 text-right font-bold">{fmt(eq.cost)}</td>
-                      <td className="py-2 px-3">{eq.purchasedOn?.slice(0, 10)}</td>
+                      <td className="py-2 px-3">{fmtDate(eq.purchasedOn)}</td>
                       <td className="py-2 px-3 font-bold text-emerald-800">
-                        {eq.warrantyEndOn?.slice(0, 10)}
+                        {fmtDate(eq.warrantyEndOn)}
                       </td>
                       <td className="py-2 px-3">
                         <span className="px-2 py-0.5 rounded bg-slate-100 font-bold text-[10px]">
@@ -604,16 +605,16 @@ export default function PerformanceModuleView({
                 type="submit"
                 className="px-4 py-2 rounded-xl bg-slate-900 text-amber-400 font-bold"
               >
-                + Dispatch Work Order (FR-5.08)
+                + Dispatch Work Order 
               </button>
             </form>
           </div>
 
-          {/* Insurance Policies (McGriff / CAH Workers Comp — FR-5.18) & Store Leases (Pilot/Flying J — FR-5.17) */}
+          {/* Insurance Policies (McGriff / CAH Workers Comp) & Store Leases (Pilot/Flying J) */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-3">
               <h3 className="font-bold text-sm text-slate-900">
-                Entity Insurance Register (McGriff · Equipment Breakdown · CAH TX Workers&apos; Comp — FR-5.18 &amp; FR-5.09)
+                Entity Insurance Register (McGriff · Equipment Breakdown · CAH TX Workers&apos; Comp)
               </h3>
               {(facilitiesData.insurancePolicies || []).map((pol: any) => (
                 <div key={pol.id} className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-1">
@@ -621,7 +622,7 @@ export default function PerformanceModuleView({
                     <span>
                       {pol.entity?.legalName} — {pol.carrier} ({pol.policyNo})
                     </span>
-                    <span className="text-amber-800">Renews: {pol.renewsOn?.slice(0, 10)}</span>
+                    <span className="text-amber-800">Renews: {fmtDate(pol.renewsOn)}</span>
                   </div>
                   <div className="font-semibold text-emerald-800">{pol.coverageType}</div>
                   <div className="text-slate-600">
@@ -634,7 +635,7 @@ export default function PerformanceModuleView({
 
             <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-3">
               <h3 className="font-bold text-sm text-slate-900">
-                Store Lease Register (Pilot/Flying J #8594 Tulsa Assignment &amp; Detering Woodridge — FR-5.17)
+                Store Lease Register (Pilot/Flying J #8594 Tulsa Assignment &amp; Detering Woodridge)
               </h3>
               {(facilitiesData.leases || []).map((ls: any) => (
                 <div key={ls.id} className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-1">
@@ -658,10 +659,10 @@ export default function PerformanceModuleView({
             </div>
           </div>
 
-          {/* Approved Vendor Directory with Cross-Store Pricing (NuCO2 Case #8105719 — FR-5.10) */}
+          {/* Approved Vendor Directory with Cross-Store Pricing (NuCO2 Case #8105719) */}
           <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-3">
             <h3 className="font-bold text-sm text-slate-900">
-              Approved Vendor Directory &amp; Cross-Store Price Comparison (NuCO2 Case #8105719, Ecolab, Solink — FR-5.10)
+              Approved Vendor Directory &amp; Cross-Store Price Comparison (NuCO2 Case #8105719, Ecolab, Solink)
             </h3>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
               {(facilitiesData.approvedVendors || []).map((v: any) => (
@@ -696,10 +697,10 @@ export default function PerformanceModuleView({
       {/* ===================================================================== */}
       {subTab === 'GROWTH' && growthData && (
         <div className="space-y-6">
-          {/* Local Store Marketing Campaigns (College Station 4-Week Relaunch & Brenham Google Ads — FR-5.19) */}
+          {/* Local Store Marketing Campaigns (College Station 4-Week Relaunch & Brenham Google Ads) */}
           <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
             <h3 className="font-bold text-base text-slate-900">
-              Local Store Marketing Campaigns: College Station 4-Week Relaunch &amp; Brenham Google Ads (FR-5.19)
+              Local Store Marketing Campaigns: College Station 4-Week Relaunch &amp; Brenham Google Ads 
             </h3>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {(growthData.campaigns || []).map((c: any) => (
@@ -743,14 +744,14 @@ export default function PerformanceModuleView({
             </div>
           </div>
 
-          {/* M&A Acquisition Pipeline & FR-5.15 New Store Onboarding Checklist (Orange TX & South Main TX — FR-5.20) */}
+          {/* M&A Acquisition Pipeline & FR-5.15 New Store Onboarding Checklist (Orange TX & South Main TX) */}
           <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
             <div>
               <h3 className="font-bold text-base text-slate-900">
-                M&amp;A Acquisition Pipeline &amp; New-Store Onboarding Workspace (Orange, TX &amp; South Main — FR-5.20 &amp; FR-5.15)
+                M&amp;A Acquisition Pipeline &amp; New-Store Onboarding Workspace (Orange, TX &amp; South Main)
               </h3>
               <p className="text-xs text-slate-500">
-                Tracks seller TTM sales, lease terms, remodel obligations, LOI terms, and interactive due-diligence / FR-5.15 onboarding checklists.
+                Tracks seller TTM sales, lease terms, remodel obligations, LOI terms, and interactive due-diligence onboarding checklists.
               </p>
             </div>
 
@@ -800,7 +801,7 @@ export default function PerformanceModuleView({
 
                   <div className="space-y-1.5 pt-2 border-t border-slate-200">
                     <div className="font-bold text-slate-900">
-                      Seller Diligence &amp; FR-5.15 New-Store Cutover Checklist (Click to Toggle):
+                      Seller Diligence &amp; New-Store Cutover Checklist (Click to Toggle):
                     </div>
                     {(t.dueDiligenceChecklist || []).map((item: any, idx: number) => (
                       <button

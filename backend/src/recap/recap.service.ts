@@ -27,7 +27,7 @@ export class RecapService {
     private readonly rbac: RbacService,
   ) {}
 
-  /** Approval level for a paid-out amount, from the configurable approval rules (FR-1.11). */
+  /** Approval level for a paid-out amount, from the configurable approval rules. */
   determineApprovalLevel(amount: number): Promise<ApprovalLevel> {
     return this.approvalRules.levelFor('PAID_OUT', amount);
   }
@@ -212,7 +212,7 @@ export class RecapService {
   private assertRecapEditable(recap: any) {
     if (recap.status === RecapStatus.LOCKED) {
       throw new ForbiddenException(
-        'This week is LOCKED. Only the Director of Operations or Owner can reopen a locked week with a reason (FR-1.12).',
+        'This week is LOCKED. Only the Director of Operations or Owner can reopen a locked week with a reason.',
       );
     }
   }
@@ -309,7 +309,7 @@ export class RecapService {
 
     if (isNaN(poDate.getTime()) || poDate < weekStartDay || poDate > weekEndDay) {
       throw new BadRequestException(
-        `Paid-out date (${dto.date}) must fall inside the selected Denny's week (${recap.week.startsAt.toISOString().slice(0, 10)} to ${recap.week.endsAt.toISOString().slice(0, 10)}) (FR-1.07).`,
+        `Paid-out date (${dto.date}) must fall inside the selected Denny's week (${recap.week.startsAt.toISOString().slice(0, 10)} to ${recap.week.endsAt.toISOString().slice(0, 10)}).`,
       );
     }
 
@@ -320,7 +320,7 @@ export class RecapService {
 
     // FR-1.07: Employee required when nature is Advance Pay
     if ((nature.requiresEmp || nature.code === 'ADVANCE_PAY') && !dto.employeeName?.trim()) {
-      throw new BadRequestException('Employee name is required when Paid-Out nature is Advance Pay (FR-1.07).');
+      throw new BadRequestException('Employee name is required when Paid-Out nature is Advance Pay.');
     }
 
     const amount = round2(Number(dto.amount));
@@ -344,7 +344,7 @@ export class RecapService {
       approvalStatus = ApprovalDecision.APPROVED;
       approvedById = user.id;
       approvedAt = new Date();
-      approvalComment = 'Owner-approved at entry (FR-1.24)';
+      approvalComment = 'Owner-approved at entry ';
     } else if (user.primaryRole === Role.DIR_OPS && amount <= limits.DIR_OPS) {
       approvalStatus = ApprovalDecision.APPROVED;
       approvedById = user.id;
@@ -432,17 +432,17 @@ export class RecapService {
     if (po.createdById === user.id && user.primaryRole !== Role.OWNER) {
       if (po.amount > limits.GM || user.primaryRole === Role.SHIFT_MGR) {
         throw new ForbiddenException(
-          'You cannot approve your own request above your limit; it must be approved by the next level up (FR-1.24).',
+          'You cannot approve your own request above your limit; it must be approved by the next level up.',
         );
       }
     }
 
-    // Check role limit (FR-1.11) plus Out-of-Office delegation (FR-1.24)
+    // Check role limit plus Out-of-Office delegation 
     const effectiveRole = await this.getEffectiveApproverRole(user);
 
     if (po.approvalRequiredLevel === ApprovalLevel.OWNER && effectiveRole !== Role.OWNER) {
       throw new ForbiddenException(
-        `Paid out of $${po.amount.toFixed(2)} exceeds the Director limit ($${limits.DIR_OPS.toLocaleString('en-US')}) and requires Owner approval (FR-1.11).`,
+        `Paid out of $${po.amount.toFixed(2)} exceeds the Director limit ($${limits.DIR_OPS.toLocaleString('en-US')}) and requires Owner approval.`,
       );
     }
 
@@ -452,7 +452,7 @@ export class RecapService {
       effectiveRole !== Role.OWNER
     ) {
       throw new ForbiddenException(
-        `Paid out of $${po.amount.toFixed(2)} exceeds the GM limit ($${limits.GM.toLocaleString('en-US')}) and requires Director of Operations or Owner approval (FR-1.11).`,
+        `Paid out of $${po.amount.toFixed(2)} exceeds the GM limit ($${limits.GM.toLocaleString('en-US')}) and requires Director of Operations or Owner approval.`,
       );
     }
 
@@ -460,7 +460,7 @@ export class RecapService {
       po.approvalRequiredLevel === ApprovalLevel.GM &&
       !([Role.GM, Role.MUM, Role.DIR_OPS, Role.OWNER] as Role[]).includes(effectiveRole)
     ) {
-      throw new ForbiddenException('Shift Managers cannot approve paid outs; requires GM or higher (FR-1.11).');
+      throw new ForbiddenException('Shift Managers cannot approve paid outs; requires GM or higher.');
     }
 
     const decision =
@@ -475,7 +475,7 @@ export class RecapService {
         approvalComment:
           dto.comment ||
           (po.createdById === user.id && user.primaryRole === Role.OWNER
-            ? 'Owner self-approved (FR-1.24)'
+            ? 'Owner self-approved'
             : `Decided by ${user.name} (${user.primaryRole})`),
       },
     });
@@ -645,7 +645,7 @@ export class RecapService {
     // FR-1.10: Comment required when short
     if (overShort < 0 && !dto.comment?.trim()) {
       throw new BadRequestException(
-        `Cash deposit is short by $${Math.abs(overShort).toFixed(2)}. A comment explaining the shortage is required (FR-1.10).`,
+        `Cash deposit is short by $${Math.abs(overShort).toFixed(2)}. A comment explaining the shortage is required.`,
       );
     }
 
@@ -729,7 +729,7 @@ export class RecapService {
       const start = new Date(po.week.startsAt.toISOString().slice(0, 10) + 'T00:00:00.000Z');
       const end = new Date(po.week.endsAt.toISOString().slice(0, 10) + 'T23:59:59.999Z');
       if (isNaN(d.getTime()) || d < start || d > end) {
-        throw new BadRequestException('Paid-out date must fall inside the same Denny\'s week (FR-1.07).');
+        throw new BadRequestException('Paid-out date must fall inside the same Denny\'s week.');
       }
       data.date = d;
     }
@@ -929,7 +929,7 @@ export class RecapService {
       });
     } else if (dto.action === 'LOCK') {
       if (user.primaryRole !== Role.DIR_OPS && user.primaryRole !== Role.OWNER) {
-        throw new ForbiddenException('Only Director of Operations or Owner can lock a week (FR-1.12).');
+        throw new ForbiddenException('Only Director of Operations or Owner can lock a week.');
       }
       const unapproved = (recap.paidOuts || []).filter(
         (p: any) => p.approvalStatus === 'PENDING' && !p.voidedAt,
@@ -950,11 +950,11 @@ export class RecapService {
     } else if (dto.action === 'REOPEN') {
       if (user.primaryRole !== Role.DIR_OPS && user.primaryRole !== Role.OWNER) {
         throw new ForbiddenException(
-          'Only Director of Operations or Owner can reopen a locked week (FR-1.12).',
+          'Only Director of Operations or Owner can reopen a locked week.',
         );
       }
       if (!dto.reason?.trim()) {
-        throw new BadRequestException('A reason is required to reopen a locked week (FR-1.12).');
+        throw new BadRequestException('A reason is required to reopen a locked week.');
       }
       await this.prisma.weeklyRecap.update({
         where: { id: recap.id },

@@ -248,6 +248,26 @@ export class MasterDataService {
     }
   }
 
+  // ------------------------------------------------------- Dashboard cards
+  listDashboardCards() {
+    return this.prisma.dashboardCardConfig.findMany({ orderBy: [{ sortOrder: 'asc' }, { key: 'asc' }] });
+  }
+
+  async saveDashboardCard(actor: any, key: string, dto: any) {
+    const data: any = {
+      label: dto.label !== undefined ? clean(dto.label) : undefined,
+      active: dto.active !== undefined ? !!dto.active : undefined,
+      sortOrder: dto.sortOrder !== undefined ? Number(dto.sortOrder) || 0 : undefined,
+    };
+    const saved = await this.prisma.dashboardCardConfig.upsert({
+      where: { key },
+      update: data,
+      create: { key, label: data.label ?? null, active: data.active ?? true, sortOrder: data.sortOrder ?? 0 },
+    });
+    await this.log(actor, 'DASHBOARD_CARD', saved.id, 'UPDATE_DASHBOARD_CARD', undefined, saved);
+    return saved;
+  }
+
   // ------------------------------------------------------------ Store hours
   async getStoreHours(user: any, storeId: string) {
     this.auth.assertStoreAccess(user, storeId);

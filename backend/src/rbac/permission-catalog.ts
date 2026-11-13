@@ -80,6 +80,7 @@ export const PERMISSIONS: PermissionDef[] = [
   { key: 'vendor.manage', module: 'Administration', label: 'Manage vendors and vendor accounts', roles: [...LEADERSHIP, Role.ACCOUNTANT] },
   { key: 'approvalrule.manage', module: 'Administration', label: 'Change approval limits', roles: [Role.OWNER] },
   { key: 'audit.view', module: 'Administration', label: 'View the audit log', roles: [...LEADERSHIP, Role.ACCOUNTANT] },
+  { key: 'dashboardcards.manage', module: 'Administration', label: 'Manage dashboard cards shown to users', roles: LEADERSHIP },
 ];
 
 export const SYSTEM_ROLE_NAMES: Record<Role, { name: string; description: string }> = {
@@ -104,21 +105,38 @@ export async function syncPermissionCatalog(prisma: PrismaClient) {
 
   for (const role of Object.values(Role)) {
     const existing = await prisma.roleDefinition.findUnique({ where: { key: role } });
-    if (existing) continue;
-    const meta = SYSTEM_ROLE_NAMES[role];
-    await prisma.roleDefinition.create({
-      data: {
-        key: role,
-        name: meta.name,
-        description: meta.description,
-        isSystem: true,
-        baseRole: role,
-        permissions: {
-          create: PERMISSIONS.filter((p) => p.roles.includes(role)).map((p) => ({
-            permissionKey: p.key,
-          })),
+    if (!existing) {
+      const meta = SYSTEM_ROLE_NAMES[role];
+      await prisma.roleDefinition.create({
+        data: {
+          key: role,
+          name: meta.name,
+          description: meta.description,
+          isSystem: true,
+          baseRole: role,
+          permissions: {
+            create: PERMISSIONS.filter((p) => p.roles.includes(role)).map((p) => ({
+              permissionKey: p.key,
+            })),
+          },
         },
-      },
-    });
+      });
+      continue;
+    }
+
+    // The role already exists (e.g. this is a later deploy that added a new
+    // permission to the catalog) — back-fill only the links it's missing.
+    // Never touches a link that's already there, so an admin who deliberately
+    // revoked a default grant via the Roles screen keeps that choice; this
+    // only grants brand-new permissions their catalog-default roles, same as
+    // a fresh install would have gotten them.
+    const linked = await prisma.rolePermission.findMany({ where: { roleId: existing.id }, select: { permissionKey: true } });
+    const linkedKeys = new Set(linked.map((l) => l.permissionKey));
+    const missing = PERMISSIONS.filter((p) => p.roles.includes(role) && !linkedKeys.has(p.key));
+    if (missing.length) {
+      await prisma.rolePermission.createMany({
+        data: missing.map((p) => ({ roleId: existing.id, permissionKey: p.key })),
+      });
+    }
   }
 }

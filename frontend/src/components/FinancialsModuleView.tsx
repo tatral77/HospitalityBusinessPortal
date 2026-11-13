@@ -15,6 +15,7 @@ import {
   Building2,
 } from 'lucide-react';
 import { apiFetch } from '@/lib/api';
+import { fmtDate } from './ui';
 
 interface FinancialsProps {
   user: any;
@@ -45,7 +46,7 @@ export default function FinancialsModuleView({
   const [pnlData, setPnlData] = useState<any>(null);
   const [selectedEntityFilter, setSelectedEntityFilter] = useState<string>('ALL');
 
-  // DSR Import Form (FR-4.01 & FR-4.05)
+  // DSR Import Form 
   const [dsrLabel, setDsrLabel] = useState('');
   const [dsrGross, setDsrGross] = useState('32400');
   const [dsrDiscounts, setDsrDiscounts] = useState('1120');
@@ -56,7 +57,7 @@ export default function FinancialsModuleView({
   const [dsrCashDue, setDsrCashDue] = useState('5400');
   const [dsrCashDeposited, setDsrCashDeposited] = useState('5400');
 
-  // Delivery Payout Form (FR-4.07 & FR-4.08)
+  // Delivery Payout Form 
   const [delPlatform, setDelPlatform] = useState('DOORDASH');
   const [delBrand, setDelBrand] = useState("Denny's");
   const [delSubtotal, setDelSubtotal] = useState('4850');
@@ -67,14 +68,14 @@ export default function FinancialsModuleView({
   const [delAdjustments, setDelAdjustments] = useState('40');
   const [delDsrTender, setDelDsrTender] = useState('4850');
 
-  // DFO Invoice Form (FR-4.12 & FR-4.13)
+  // DFO Invoice Form 
   const [dfoInvNo, setDfoInvNo] = useState('');
   const [dfoSalesBase, setDfoSalesBase] = useState('28132.49');
   const [dfoDsrCompare, setDfoDsrCompare] = useState('28132.49');
   const [dfoTechFees, setDfoTechFees] = useState('597.85');
   const [dfoPctRent, setDfoPctRent] = useState('0');
 
-  // Bank Transaction Form (FR-4.14)
+  // Bank Transaction Form 
   const [txnPayee, setTxnPayee] = useState('McLane Foodservice');
   const [txnDesc, setTxnDesc] = useState('Weekly Grocery & Frozen Delivery Draft');
   const [txnAmount, setTxnAmount] = useState('-4250.00');
@@ -126,7 +127,7 @@ export default function FinancialsModuleView({
       setDsrLabel('');
       showMessage(
         'ok',
-        'DSR imported and Adjusted Net Sales synced to Weekly Recap (FR-4.01 & FR-4.05).',
+        'DSR imported and Adjusted Net Sales synced to Weekly Recap.',
       );
     } catch (err: any) {
       showMessage('err', err.message);
@@ -153,7 +154,7 @@ export default function FinancialsModuleView({
         }),
       });
       setDeliveryData(updated);
-      showMessage('ok', '3PD Payout reconciled and checked against DSR tender (FR-4.08 & FR-4.11).');
+      showMessage('ok', '3PD Payout reconciled and checked against DSR tender.');
     } catch (err: any) {
       showMessage('err', err.message);
     }
@@ -166,7 +167,7 @@ export default function FinancialsModuleView({
         body: JSON.stringify({ disputeStatus, amountRecovered }),
       });
       setDeliveryData(updated);
-      showMessage('ok', `Delivery order dispute updated to ${disputeStatus} (FR-4.10).`);
+      showMessage('ok', `Delivery order dispute updated to ${disputeStatus}.`);
     } catch (err: any) {
       showMessage('err', err.message);
     }
@@ -189,7 +190,7 @@ export default function FinancialsModuleView({
       });
       await loadPhase4All();
       setDfoInvNo('');
-      showMessage('ok', 'DFO Franchisor Invoice recorded and audited against DSR Net Sales (FR-4.12 & FR-4.13).');
+      showMessage('ok', 'DFO Franchisor Invoice recorded and audited against DSR Net Sales.');
     } catch (err: any) {
       showMessage('err', err.message);
     }
@@ -212,7 +213,7 @@ export default function FinancialsModuleView({
         }),
       });
       setPnlData(updated);
-      showMessage('ok', 'Bank/Amex activity imported and auto-categorized by payee rule (FR-4.14).');
+      showMessage('ok', 'Bank/Amex activity imported and auto-categorized by payee rule.');
     } catch (err: any) {
       showMessage('err', err.message);
     }
@@ -222,7 +223,7 @@ export default function FinancialsModuleView({
     if (!pnlData?.pnlSummary) return;
     const p = pnlData.pnlSummary;
     const rows = [
-      ['LENDER & 1120-S FINANCIAL PACKAGE (Ascentium / Simmons / PNC — FR-4.17 & FR-4.18)'],
+      ['LENDER & 1120-S FINANCIAL PACKAGE (Ascentium / Simmons / PNC)'],
       ['Entity Scope', p.scopeLabel],
       [],
       ['P&L Section (Standard Chart of Accounts)', 'Monthly ($)', '% of Net Sales', 'YTD ($)', 'TTM ($)'],
@@ -259,7 +260,7 @@ export default function FinancialsModuleView({
               PHASE 4
             </span>
             <h2 className="text-lg font-extrabold text-slate-900">
-              Sales Reconciliation, 3PD Payouts, DFO Invoices &amp; Entity P&amp;L (FR-4.01 – FR-4.20)
+              Sales Reconciliation, 3PD Payouts, DFO Invoices &amp; Entity P&amp;L 
             </h2>
           </div>
           <p className="text-xs text-slate-500 mt-1">
@@ -270,10 +271,10 @@ export default function FinancialsModuleView({
 
         <div className="flex flex-wrap gap-1.5">
           {[
-            { key: 'DSR', label: '1. DSR Sales, Tenders & Cash Recon (FR-4.01–4.06)', icon: TrendingUp },
-            { key: 'DELIVERY', label: '2. 3PD Payouts & Dispute Queue (FR-4.07–4.11)', icon: Truck },
-            { key: 'DFO', label: '3. DFO Invoices & 4.5% Royalty Check (FR-4.12–4.13)', icon: FileCheck2 },
-            { key: 'PNL', label: '4. Multi-Entity P&L, Bank GL & Ownership (FR-4.14–4.20)', icon: Landmark },
+            { key: 'DSR', label: '1. DSR Sales, Tenders & Cash Recon (4.06)', icon: TrendingUp },
+            { key: 'DELIVERY', label: '2. 3PD Payouts & Dispute Queue (4.11)', icon: Truck },
+            { key: 'DFO', label: '3. DFO Invoices & 4.5% Royalty Check (4.13)', icon: FileCheck2 },
+            { key: 'PNL', label: '4. Multi-Entity P&L, Bank GL & Ownership (4.20)', icon: Landmark },
           ].map((t) => {
             const Icon = t.icon;
             return (
@@ -308,7 +309,7 @@ export default function FinancialsModuleView({
                 </div>
                 <div className="text-base font-black mt-0.5">{activeDsr.reportLabel}</div>
                 <div className="text-xs text-emerald-200 mt-1">
-                  Adjusted Net Sales automatically feeds Weekly Recap (FR-4.05) &amp; Monthly Food Cost
+                  Adjusted Net Sales automatically feeds Weekly Recap &amp; Monthly Food Cost
                   denominator.
                 </div>
               </div>
@@ -339,13 +340,13 @@ export default function FinancialsModuleView({
             </div>
           )}
 
-          {/* Breakdown Tables: Tenders (FR-4.02), Destinations (FR-4.03) & Discounts (FR-4.04) */}
+          {/* Breakdown Tables: Tenders, Destinations & Discounts */}
           {activeDsr && (
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-              {/* Tenders (FR-4.02) */}
+              {/* Tenders */}
               <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-3">
                 <h3 className="font-bold text-sm text-slate-900">
-                  DSR Payments by Tender Type (FR-4.02)
+                  DSR Payments by Tender Type 
                 </h3>
                 <div className="overflow-x-auto max-h-80">
                   <table className="w-full text-xs text-left">
@@ -376,10 +377,10 @@ export default function FinancialsModuleView({
                 </div>
               </div>
 
-              {/* Destinations & Product Incidence (FR-4.03) */}
+              {/* Destinations & Product Incidence */}
               <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-3">
                 <h3 className="font-bold text-sm text-slate-900">
-                  Destination Mix &amp; Virtual Brands (FR-4.03)
+                  Destination Mix &amp; Virtual Brands 
                 </h3>
                 <div className="overflow-x-auto">
                   <table className="w-full text-xs text-left">
@@ -419,10 +420,10 @@ export default function FinancialsModuleView({
                 </div>
               </div>
 
-              {/* Discounts, Comps & Walkout Alerts (FR-4.04 & FR-4.19) */}
+              {/* Discounts, Comps & Walkout Alerts */}
               <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-3">
                 <h3 className="font-bold text-sm text-slate-900">
-                  Discount, Comp &amp; Walkout Audit (FR-4.04)
+                  Discount, Comp &amp; Walkout Audit 
                 </h3>
                 <div className="overflow-x-auto">
                   <table className="w-full text-xs text-left">
@@ -458,7 +459,7 @@ export default function FinancialsModuleView({
                 {/* FR-4.19 Sales Tax Summary */}
                 <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs space-y-1">
                   <div className="font-bold text-amber-950">
-                    State Sales Tax Filing Summary (FR-4.19)
+                    State Sales Tax Filing Summary 
                   </div>
                   <div className="flex justify-between">
                     <span>Taxable Adjusted Net Sales:</span>
@@ -479,7 +480,7 @@ export default function FinancialsModuleView({
             className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4"
           >
             <h3 className="font-bold text-sm text-slate-900">
-              Import Xformity / Xenial Daily Store Report (FR-4.01 &amp; FR-4.05 Auto-Sync)
+              Import Xformity / Xenial Daily Store Report (Auto-Sync)
             </h3>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
               <div>
@@ -550,12 +551,12 @@ export default function FinancialsModuleView({
       {/* ===================================================================== */}
       {subTab === 'DELIVERY' && deliveryData && (
         <div className="space-y-6">
-          {/* Payout Summary Table (FR-4.07, FR-4.08, FR-4.09, FR-4.11) */}
+          {/* Payout Summary Table */}
           <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h3 className="font-bold text-base text-slate-900">
-                  DoorDash, Uber Eats &amp; Grubhub Payout Reconciliation by Brand (FR-4.07 – FR-4.11)
+                  DoorDash, Uber Eats &amp; Grubhub Payout Reconciliation by Brand 
                 </h3>
                 <p className="text-xs text-slate-500">
                   Section 9.3 AC-2 Formula: <code>Subtotal − Fees − Error Charges + Adjustments = Net Total</code> (tied to Bank Deposit). Flags &gt;2% gap vs DSR delivery tenders.
@@ -577,7 +578,7 @@ export default function FinancialsModuleView({
                     <th className="py-2.5 px-3 text-right">Error Charges</th>
                     <th className="py-2.5 px-3 text-right">Adjustments</th>
                     <th className="py-2.5 px-3 text-right">Net Payout (Bank Tie)</th>
-                    <th className="py-2.5 px-3 text-right">DSR Tender vs 2% Gap (FR-4.11)</th>
+                    <th className="py-2.5 px-3 text-right">DSR Tender vs 2% Gap </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
@@ -618,10 +619,10 @@ export default function FinancialsModuleView({
             </div>
           </div>
 
-          {/* Delivery Dispute Queue (FR-4.10) */}
+          {/* Delivery Dispute Queue */}
           <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
             <h3 className="font-bold text-sm text-slate-900">
-              Delivery Dispute Queue: Error Charges, Unpaid Cancellations (Paid = false) &amp; Avoidable Wait (FR-4.10)
+              Delivery Dispute Queue: Error Charges, Unpaid Cancellations (Paid = false) &amp; Avoidable Wait 
             </h3>
             <div className="overflow-x-auto">
               <table className="w-full text-xs text-left">
@@ -697,14 +698,14 @@ export default function FinancialsModuleView({
       )}
 
       {/* ===================================================================== */}
-      {/* SUB-TAB 3: DFO WEEKLY INVOICES & 4.5% ROYALTY AUDIT (FR-4.12 & 4.13)  */}
+      {/* SUB-TAB 3: DFO WEEKLY INVOICES & 4.5% ROYALTY AUDIT (4.13) */}
       {/* ===================================================================== */}
       {subTab === 'DFO' && (
         <div className="space-y-6">
           <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
             <div>
               <h3 className="font-bold text-base text-slate-900">
-                DFO Weekly Franchisor Invoices &amp; Royalty / Advertising / BBF Audit (FR-4.12 &amp; FR-4.13)
+                DFO Weekly Franchisor Invoices &amp; Royalty / Advertising / BBF Audit
               </h3>
               <p className="text-xs text-slate-500">
                 Section 9.3 AC-3 Verified: Brookshire #8615 (Restaurant #248615) 06/24/2026 DFO
@@ -732,7 +733,7 @@ export default function FinancialsModuleView({
                       </span>
                     </div>
                     <span className="text-xs text-slate-500">
-                      {inv.invoiceDate?.slice(0, 10)}
+                      {fmtDate(inv.invoiceDate)}
                     </span>
                   </div>
 
@@ -788,7 +789,7 @@ export default function FinancialsModuleView({
             className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4"
           >
             <h3 className="font-bold text-sm text-slate-900">
-              Capture Weekly DFO Invoice &amp; Run 4.5% / 3.0% / 1.0% Variance Check (FR-4.12)
+              Capture Weekly DFO Invoice &amp; Run 4.5% / 3.0% / 1.0% Variance Check 
             </h3>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
               <div>
@@ -872,17 +873,17 @@ export default function FinancialsModuleView({
                 onClick={handleExportLenderPackageCsv}
                 className="px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-bold flex items-center gap-1.5"
               >
-                <Download className="w-3.5 h-3.5" /> Export Lender Package (Ascentium / Simmons / PNC) &amp; QBO CSV (FR-4.17 &amp; 4.18)
+                <Download className="w-3.5 h-3.5" /> Export Lender Package (Ascentium / Simmons / PNC) &amp; QBO CSV
               </button>
             </div>
           </div>
 
-          {/* P&L Statement Table (FR-4.15 & FR-4.16) */}
+          {/* P&L Statement Table */}
           <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h3 className="font-extrabold text-base text-slate-900">
-                  Profit &amp; Loss Statement — {pnlData.pnlSummary.scopeLabel} (FR-4.15 &amp; FR-4.16)
+                  Profit &amp; Loss Statement — {pnlData.pnlSummary.scopeLabel}
                 </h3>
                 <p className="text-xs text-slate-500">
                   Standard 14-section Chart of Accounts shared across all 5 legal entities. Owner draws &amp; debt service isolated in Non-Operating.
@@ -956,13 +957,13 @@ export default function FinancialsModuleView({
             </div>
           </div>
 
-          {/* Bank / Amex Auto-Categorization Form (FR-4.14) */}
+          {/* Bank / Amex Auto-Categorization Form */}
           <form
             onSubmit={handleCreateBankTxn}
             className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-3"
           >
             <h3 className="font-bold text-sm text-slate-900">
-              Import Bank / Amex Activity with Payee Auto-Categorization Rules (FR-4.14)
+              Import Bank / Amex Activity with Payee Auto-Categorization Rules 
             </h3>
             <p className="text-xs text-slate-500">
               Try payees like <code>McLane</code> (→ Food COGS), <code>Brothers Produce</code> (→ Produce COGS), <code>ADP</code> (→ Payroll), <code>Ecolab</code>, <code>NuCO2</code>, or <code>Owner Draw</code> (→ Non-Operating).
@@ -1002,12 +1003,12 @@ export default function FinancialsModuleView({
             </div>
           </form>
 
-          {/* Entity Ownership & Share Transfer Register (FR-4.20) */}
+          {/* Entity Ownership & Share Transfer Register */}
           <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
             <div className="flex items-center justify-between">
               <div>
                 <h3 className="font-bold text-sm text-slate-900 flex items-center gap-2">
-                  <ShieldCheck className="w-4 h-4 text-emerald-700" /> Entity Ownership &amp; Share Transfer Register — 1120-S / K-1 Support (FR-4.20)
+                  <ShieldCheck className="w-4 h-4 text-emerald-700" /> Entity Ownership &amp; Share Transfer Register — 1120-S / K-1 Support 
                 </h3>
                 <p className="text-xs text-slate-500">
                   Restricted to Owner, Accountant &amp; Director of Operations. Tracks active holdings and planned membership interest transfers (e.g. Buckwise LLC #7631).
@@ -1037,7 +1038,7 @@ export default function FinancialsModuleView({
                           </td>
                           <td className="py-2 px-3 font-semibold">{o.ownerName}</td>
                           <td className="py-2 px-3 text-right font-black">{o.ownershipPct}%</td>
-                          <td className="py-2 px-3">{o.effectiveOn?.slice(0, 10)}</td>
+                          <td className="py-2 px-3">{fmtDate(o.effectiveOn)}</td>
                           <td className="py-2 px-3">
                             <span
                               className={`px-2 py-0.5 rounded text-[10px] font-bold ${
@@ -1058,7 +1059,7 @@ export default function FinancialsModuleView({
               </div>
             ) : (
               <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 font-semibold">
-                Restricted View (FR-4.20): Switch role to Owner or Accountant to view Entity Ownership &amp; K-1 allocations.
+                Restricted View: Switch role to Owner or Accountant to view Entity Ownership &amp; K-1 allocations.
               </div>
             )}
           </div>

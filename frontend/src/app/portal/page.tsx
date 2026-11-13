@@ -22,6 +22,7 @@ import {
   ShieldAlert,
   Building2,
   UserCheck,
+  UserPlus,
   Globe,
   RefreshCw,
   Package,
@@ -47,7 +48,7 @@ import ReportsView from '@/components/ReportsView';
 import WorkforceView from '@/components/WorkforceView';
 import AdminConsoleView from '@/components/AdminConsoleView';
 import AttachmentsModal from '@/components/AttachmentsModal';
-import { useReasonPrompt } from '@/components/ui';
+import { fmtDate, useReasonPrompt } from '@/components/ui';
 import InventoryModuleView from '@/components/InventoryModuleView';
 import PayrollModuleView from '@/components/PayrollModuleView';
 import FinancialsModuleView from '@/components/FinancialsModuleView';
@@ -86,6 +87,29 @@ const ALL_TABS: TabKey[] = [
   'ADMIN',
 ];
 
+/**
+ * Every module a Dashboard card can link to (DASHBOARD itself excluded — it's
+ * the launcher, not a card on it). `show` is the security check and stays
+ * hardcoded here, never admin-editable; the dashboard-cards admin screen can
+ * only override `active` (hide/show) and `label` (display text) per key via
+ * /master-data/dashboard-cards, merged in at render time.
+ */
+const MODULE_CATALOG: { key: TabKey; en: string; es: string; badge: string; icon: any; show: (user: any) => boolean }[] = [
+  { key: 'APPROVALS', en: 'Approvals', es: 'Aprobaciones', badge: 'Queue', icon: ClipboardCheck, show: (u) => can(u, 'paidout.approve', 'expense.approve', 'invoice.review', 'invoice.post') },
+  { key: 'RECAP', en: 'Weekly Recap Workbook', es: 'Reporte Semanal', badge: 'Phase 1', icon: FileSpreadsheet, show: () => true },
+  { key: 'INVENTORY', en: 'Inventory & Food Cost', es: 'Inventario y Costo de Alimentos', badge: 'Phase 2', icon: Package, show: () => true },
+  { key: 'PAYABLES', en: 'Accounts Payable', es: 'Cuentas por Pagar', badge: 'AP', icon: FileText, show: (u) => can(u, 'invoice.view') },
+  { key: 'PAYROLL', en: 'Payroll, Tip Audit & HR', es: 'Nómina, Propinas y RRHH', badge: 'Phase 3', icon: Users, show: () => true },
+  { key: 'WORKFORCE', en: 'Employees & Scheduling', es: 'Empleados y Horarios', badge: 'HR', icon: CalendarDays, show: (u) => can(u, 'employee.view', 'schedule.edit') },
+  { key: 'FINANCIALS', en: 'DSR, 3PD, DFO & Entity P&L', es: 'Ventas DSR, 3PD, DFO y P&L', badge: 'Phase 4', icon: Landmark, show: () => true },
+  { key: 'PERFORMANCE', en: 'Brand KPIs, Facilities & Growth', es: 'KPIs, Auditorías, Equipos y M&A', badge: 'Phase 5', icon: Award, show: () => true },
+  { key: 'SUMMARY', en: '52-Week & Monthly View', es: 'Resumen 52 Semanas / Mes', badge: 'Phase 1', icon: CalendarRange, show: () => true },
+  { key: 'REPORTS', en: 'Reports & Exports', es: 'Reportes y Exportación', badge: 'Reports', icon: BarChart3, show: (u) => can(u, 'report.view') },
+  { key: 'EXPENSES', en: 'Expense Approvals', es: 'Solicitudes de Gastos', badge: 'Phase 1', icon: Receipt, show: () => true },
+  { key: 'MEMOS', en: 'Staff Memos', es: 'Memorandos de Personal', badge: 'Phase 1', icon: Megaphone, show: () => true },
+  { key: 'ADMIN', en: 'Stores, Users & Audit', es: 'Tiendas, Usuarios y Auditoría', badge: 'Admin', icon: Settings, show: () => true },
+];
+
 const PORTAL_YEAR = new Date().getFullYear();
 
 const QUICK_SWITCH_USERS = [
@@ -115,7 +139,8 @@ export default function PortalPage() {
   const [lang, setLang] = useState<'EN' | 'ES'>('EN'); // NFR-U2: Spanish option for store screens
   const [toast, setToast] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [openInvoiceId, setOpenInvoiceId] = useState<string | null>(null);
-  const [adminSection, setAdminSection] = useState<'USERS' | 'ROLES' | 'MASTER' | 'STORES'>('USERS');
+  const [adminSection, setAdminSection] = useState<'USERS' | 'ROLES' | 'MASTER' | 'STORES' | 'CARDS'>('USERS');
+  const [cardConfig, setCardConfig] = useState<any[]>([]);
   const [attachTarget, setAttachTarget] = useState<{ type: string; id: string; title: string; readOnly?: boolean } | null>(null);
   const [expenseCategories, setExpenseCategories] = useState<string[]>([
     'Supplies and Maintenance',
@@ -166,7 +191,7 @@ export default function PortalPage() {
   const [poScanning, setPoScanning] = useState(false);
   const [poFilterType, setPoFilterType] = useState('ALL');
 
-  // Legacy Paid-Out Import Modal (FR-1.27)
+  // Legacy Paid-Out Import Modal 
   const [showLegacyModal, setShowLegacyModal] = useState(false);
   const [legacyText, setLegacyText] = useState(
     '2026-10-30 | 75.00 | Lawn care mowing | Frontage grass trim\n2026-10-31 | 120.00 | Advance pay | Advance for Maria G.\n2026-11-01 | 48.25 | HEB Food grocery | Lemons and sour cream',
@@ -191,7 +216,7 @@ export default function PortalPage() {
   const [selectedMonth, setSelectedMonth] = useState<number>(new Date().getMonth() + 1);
   const [monthlyData, setMonthlyData] = useState<any>(null);
 
-  // Tab 4: Expenses (FR-1.23, FR-1.24)
+  // Tab 4: Expenses 
   const [expenses, setExpenses] = useState<any[]>([]);
   const [expVendor, setExpVendor] = useState('');
   const [expCategory, setExpCategory] = useState('Supplies and Maintenance');
@@ -205,7 +230,7 @@ export default function PortalPage() {
   const [bookModalExpId, setBookModalExpId] = useState<string | null>(null);
   const [bookGlCode, setBookGlCode] = useState('6120 - Repairs & Maintenance');
 
-  // Tab 5: Memos (FR-1.25)
+  // Tab 5: Memos 
   const [memos, setMemos] = useState<any[]>([]);
   const [memoTitle, setMemoTitle] = useState('');
   const [memoBody, setMemoBody] = useState('');
@@ -223,6 +248,8 @@ export default function PortalPage() {
   const [assignRole, setAssignRole] = useState('GM');
   const [assignStartOn, setAssignStartOn] = useState('');
   const [assignEndOn, setAssignEndOn] = useState('');
+  const [showCreateUser, setShowCreateUser] = useState(false);
+  const [newUser, setNewUser] = useState({ name: '', email: '', password: '', role: 'GM', storeIds: [] as string[] });
 
   function showMessage(type: 'ok' | 'err', text: string) {
     setToast({ type, text });
@@ -262,6 +289,13 @@ export default function PortalPage() {
     else router.push(link);
   }
 
+  /** Admin overrides (visible/hidden, relabeled) for the Dashboard's module cards — re-fetched after an admin saves a change so it takes effect without a reload. */
+  function loadDashboardCards() {
+    apiFetch('/master-data/dashboard-cards')
+      .then((rows: any[]) => setCardConfig(rows || []))
+      .catch(() => undefined);
+  }
+
   async function loadInitialBootstrap() {
     try {
       const [me, storesList, entitiesList, weeksList, natures] = await Promise.all([
@@ -285,6 +319,7 @@ export default function PortalPage() {
           }
         })
         .catch(() => undefined);
+      loadDashboardCards();
 
       if (natures.paidOutNatures?.length > 0) {
         setPoNatureId(natures.paidOutNatures[0].id);
@@ -553,7 +588,7 @@ export default function PortalPage() {
       );
       setRecap(res.recap);
       setShowLegacyModal(false);
-      showMessage('ok', `Imported and mapped ${res.importedCount} legacy paid-out records (FR-1.27).`);
+      showMessage('ok', `Imported and mapped ${res.importedCount} legacy paid-out records.`);
     } catch (err: any) {
       showMessage('err', err.message);
     }
@@ -675,7 +710,7 @@ export default function PortalPage() {
       setRecap(updated);
       setShowReopenModal(false);
       setReopenReason('');
-      showMessage('ok', `Week status updated via ${action} (FR-1.12).`);
+      showMessage('ok', `Week status updated via ${action}.`);
     } catch (err: any) {
       showMessage('err', err.message);
     }
@@ -776,7 +811,7 @@ export default function PortalPage() {
       setExpInvoice('');
       setExpReceipt('');
       await loadExpenses();
-      showMessage('ok', 'Expense request submitted and routed per FR-1.11 & FR-1.24.');
+      showMessage('ok', 'Expense request submitted and routed for approval.');
     } catch (err: any) {
       showMessage('err', err.message);
     }
@@ -853,7 +888,7 @@ export default function PortalPage() {
       setMemoTitle('');
       setMemoBody('');
       await loadMemos();
-      showMessage('ok', 'Staff memo published to stores (FR-1.25).');
+      showMessage('ok', 'Staff memo published to stores.');
     } catch (err: any) {
       showMessage('err', err.message);
     }
@@ -911,6 +946,29 @@ export default function PortalPage() {
     }
   }
 
+  async function handleCreateUser(e: React.FormEvent) {
+    e.preventDefault();
+    try {
+      await apiFetch('/auth/users', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: newUser.name,
+          email: newUser.email,
+          password: newUser.password,
+          role: newUser.role,
+          storeIds: newUser.storeIds,
+          homeStoreId: newUser.storeIds[0],
+        }),
+      });
+      await loadAdminData();
+      showMessage('ok', `User ${newUser.name} created.`);
+      setNewUser({ name: '', email: '', password: '', role: 'GM', storeIds: [] });
+      setShowCreateUser(false);
+    } catch (err: any) {
+      showMessage('err', err.message);
+    }
+  }
+
   async function handleAssignStoreRole(e: React.FormEvent) {
     e.preventDefault();
     try {
@@ -938,7 +996,7 @@ export default function PortalPage() {
         body: JSON.stringify({ delegateId: delegateId || null }),
       });
       await loadAdminData();
-      showMessage('ok', 'Out-of-office approval delegate updated (FR-1.24).');
+      showMessage('ok', 'Out-of-office approval delegate updated.');
     } catch (err: any) {
       showMessage('err', err.message);
     }
@@ -1007,7 +1065,7 @@ export default function PortalPage() {
               ))}
             </select>
 
-            {/* Denny's Week Selector (FR-1.04) */}
+            {/* Denny's Week Selector */}
             <select
               value={selectedWeekId}
               onChange={(e) => setSelectedWeekId(e.target.value)}
@@ -1019,6 +1077,16 @@ export default function PortalPage() {
                 </option>
               ))}
             </select>
+
+            {activeTab !== 'DASHBOARD' && (
+              <button
+                onClick={() => goToTab('DASHBOARD')}
+                className="text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-amber-300 flex items-center gap-1 font-semibold"
+                title="Back to Dashboard"
+              >
+                <LayoutDashboard className="w-3.5 h-3.5" /> Dashboard
+              </button>
+            )}
 
             <NotificationBell onNavigate={navigateTo} />
 
@@ -1064,100 +1132,55 @@ export default function PortalPage() {
         </div>
       )}
 
-      {/* Workspace Body: Left Sidebar Navigation Menu + Main Content on Right */}
-      <div className="flex-1 flex flex-col lg:flex-row w-full">
-        {/* Left Sidebar Navigation */}
-        <aside className="no-print w-full lg:w-72 shrink-0 bg-slate-900 text-white border-b lg:border-b-0 lg:border-r border-slate-800 lg:sticky lg:top-[61px] lg:h-[calc(100vh-61px)] overflow-y-auto flex flex-col justify-between">
-          <div className="p-3 space-y-1">
-            <div className="px-3 py-2 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
-              {lang === 'ES' ? 'Módulos de Operación (Fases 1–5)' : 'Operations Modules (Phases 1–5)'}
-            </div>
-            {(
-              [
-                { key: 'DASHBOARD', en: 'Portfolio Dashboard', es: 'Panel Multi-Tienda', badge: 'Phase 1', icon: LayoutDashboard, show: true },
-                { key: 'APPROVALS', en: 'Approvals', es: 'Aprobaciones', badge: 'Queue', icon: ClipboardCheck, show: can(user, 'paidout.approve', 'expense.approve', 'invoice.review', 'invoice.post') },
-                { key: 'RECAP', en: 'Weekly Recap Workbook', es: 'Reporte Semanal', badge: 'Phase 1', icon: FileSpreadsheet, show: true },
-                { key: 'INVENTORY', en: 'Inventory & Food Cost', es: 'Inventario y Costo de Alimentos', badge: 'Phase 2', icon: Package, show: true },
-                { key: 'PAYABLES', en: 'Accounts Payable', es: 'Cuentas por Pagar', badge: 'AP', icon: FileText, show: can(user, 'invoice.view') },
-                { key: 'PAYROLL', en: 'Payroll, Tip Audit & HR', es: 'Nómina, Propinas y RRHH', badge: 'Phase 3', icon: Users, show: true },
-                { key: 'WORKFORCE', en: 'Employees & Scheduling', es: 'Empleados y Horarios', badge: 'HR', icon: CalendarDays, show: can(user, 'employee.view', 'schedule.edit') },
-                { key: 'FINANCIALS', en: 'DSR, 3PD, DFO & Entity P&L', es: 'Ventas DSR, 3PD, DFO y P&L', badge: 'Phase 4', icon: Landmark, show: true },
-                { key: 'PERFORMANCE', en: 'Brand KPIs, Facilities & Growth', es: 'KPIs, Auditorías, Equipos y M&A', badge: 'Phase 5', icon: Award, show: true },
-                { key: 'SUMMARY', en: '52-Week & Monthly View', es: 'Resumen 52 Semanas / Mes', badge: 'Phase 1', icon: CalendarRange, show: true },
-                { key: 'REPORTS', en: 'Reports & Exports', es: 'Reportes y Exportación', badge: 'Reports', icon: BarChart3, show: can(user, 'report.view') },
-                { key: 'EXPENSES', en: 'Expense Approvals', es: 'Solicitudes de Gastos', badge: 'Phase 1', icon: Receipt, show: true },
-                { key: 'MEMOS', en: 'Staff Memos', es: 'Memorandos de Personal', badge: 'Phase 1', icon: Megaphone, show: true },
-                { key: 'ADMIN', en: 'Stores, Users & Audit', es: 'Tiendas, Usuarios y Auditoría', badge: 'Admin', icon: Settings, show: true },
-              ] as { key: TabKey; en: string; es: string; badge: string; icon: any; show: boolean }[]
-            )
-              .filter((t) => t.show)
-              .map((t, i) => ({ key: t.key, icon: t.icon, badge: t.badge, label: `${i + 1}. ${lang === 'ES' ? t.es : t.en}` }))
-              .map((tab) => {
-              const Icon = tab.icon;
-              const active = activeTab === tab.key;
-              return (
-                <button
-                  key={tab.key}
-                  onClick={() => goToTab(tab.key)}
-                  className={`w-full px-3 py-2.5 rounded-xl text-xs font-bold flex items-center justify-between gap-2 text-left transition ${
-                    active
-                      ? 'bg-amber-400 text-slate-950 shadow-sm'
-                      : 'text-slate-300 hover:text-white hover:bg-slate-800/70'
-                  }`}
-                >
-                  <span className="flex items-center gap-2.5 truncate">
-                    <Icon
-                      className={`w-4 h-4 shrink-0 ${
-                        active ? 'text-red-700' : 'text-amber-400/80'
-                      }`}
-                    />
-                    <span className="truncate">{tab.label}</span>
-                  </span>
-                  <span
-                    className={`text-[10px] px-1.5 py-0.5 rounded font-extrabold shrink-0 ${
-                      active
-                        ? 'bg-slate-900/15 text-slate-950'
-                        : 'bg-slate-800 text-slate-400'
-                    }`}
-                  >
-                    {tab.badge}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Active Context Card at Bottom of Left Sidebar */}
-          <div className="p-3 m-3 rounded-xl bg-slate-800/80 border border-slate-700/80 text-[11px] text-slate-300 space-y-1">
-            <div className="font-bold text-amber-300 uppercase tracking-wider text-[10px]">
-              Active Store Context
-            </div>
-            <div className="font-semibold text-white truncate">
-              {stores.find((s) => s.id === selectedStoreId)?.name || 'Select Store'}
-            </div>
-            <div className="text-slate-400 truncate">
-              Entity:{' '}
-              {stores.find((s) => s.id === selectedStoreId)?.entity?.legalName || '—'} (
-              {stores.find((s) => s.id === selectedStoreId)?.entity?.adpCompanyCode || '—'})
-            </div>
-          </div>
-        </aside>
-
-        {/* Main Content Container */}
-        <main className="flex-1 min-w-0 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+      {/* Main Content Container — the Dashboard tab's own card grid (below) is now the primary way to reach every other module; no more persistent sidebar. */}
+      <main className="flex-1 min-w-0 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
         {/* ================================================================= */}
-        {/* TAB 1: PORTFOLIO DASHBOARD (FR-1.15 & FR-1.18)                    */}
+        {/* TAB 1: PORTFOLIO DASHBOARD                                        */}
         {/* ================================================================= */}
         {activeTab === 'DASHBOARD' && dashboardData && (
           <div className="space-y-6">
-            {/* Reminder Banner (FR-1.18) */}
+            {can(user, 'dashboardcards.manage') && (
+              <div className="flex justify-end">
+                <button
+                  onClick={() => {
+                    setAdminSection('CARDS');
+                    goToTab('ADMIN');
+                  }}
+                  className="text-xs px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 font-bold flex items-center gap-1.5"
+                >
+                  <Settings className="w-3.5 h-3.5" /> Manage Cards
+                </button>
+              </div>
+            )}
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+              {MODULE_CATALOG.filter((m) => m.show(user)).map((m) => {
+                const cfg = cardConfig.find((c) => c.key === m.key);
+                if (cfg?.active === false) return null;
+                const Icon = m.icon;
+                return (
+                  <button
+                    key={m.key}
+                    onClick={() => goToTab(m.key)}
+                    className="text-left bg-white p-4 rounded-2xl border border-slate-200 shadow-sm hover:shadow-md hover:border-amber-300 transition flex items-start gap-3"
+                  >
+                    <Icon className="w-6 h-6 text-amber-500 shrink-0 mt-0.5" />
+                    <div>
+                      <div className="font-bold text-sm text-slate-900">{cfg?.label || (lang === 'ES' ? m.es : m.en)}</div>
+                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 font-semibold">{m.badge}</span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Reminder Banner */}
             {dashboardData.portfolioTotals.openStoresCount > 0 && (
               <div className="p-4 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="flex items-start gap-3">
                   <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
                   <div className="text-xs">
                     <strong className="font-bold">
-                      Weekly Submission Reminder (FR-1.18):
+                      Weekly Submission Reminder:
                     </strong>{' '}
                     {dashboardData.portfolioTotals.openStoresCount} store(s) are still in{' '}
                     <span className="underline font-bold">DRAFT</span> status for{' '}
@@ -1215,12 +1238,12 @@ export default function PortalPage() {
               </div>
             </div>
 
-            {/* Side-by-Side Store Comparison Table (FR-1.15) */}
+            {/* Side-by-Side Store Comparison Table */}
             <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
               <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
                 <div>
                   <h2 className="font-bold text-base text-slate-900">
-                    All Stores Side-by-Side Comparison (FR-1.15)
+                    All Stores Side-by-Side Comparison 
                   </h2>
                   <p className="text-xs text-slate-500">
                     Flags automatically highlight stores exceeding Target Labor % or Target Food
@@ -1347,11 +1370,11 @@ export default function PortalPage() {
         )}
 
         {/* ================================================================= */}
-        {/* TAB 2: WEEKLY RECAP WORKBOOK (FR-1.05 to FR-1.12, FR-1.27, NFR-U1) */}
+        {/* TAB 2: WEEKLY RECAP WORKBOOK (to, NFR-U1) */}
         {/* ================================================================= */}
         {activeTab === 'RECAP' && recap && (
           <div className="space-y-6">
-            {/* Recap Header & Status Workflow Bar (FR-1.12 & FR-1.17) */}
+            {/* Recap Header & Status Workflow Bar */}
             <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-4">
               <div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -1437,9 +1460,9 @@ export default function PortalPage() {
               </div>
             </div>
 
-            {/* Top Grid: Yellow-Cell Entry Inputs (FR-1.05 & NFR-U1) + Auto-Calculated Summary (FR-1.06) */}
+            {/* Top Grid: Yellow-Cell Entry Inputs (NFR-U1) + Auto-Calculated Summary */}
             <div className="grid lg:grid-cols-12 gap-6">
-              {/* Left: Editable Yellow-Cell Inputs (FR-1.05, NFR-U1) */}
+              {/* Left: Editable Yellow-Cell Inputs (NFR-U1) */}
               <form
                 onSubmit={handleSaveRecapInputs}
                 className="lg:col-span-5 bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4"
@@ -1447,8 +1470,8 @@ export default function PortalPage() {
                 <div className="border-b border-slate-100 pb-3">
                   <h3 className="font-bold text-sm text-slate-900">
                     {lang === 'ES'
-                      ? 'Entradas Semanales (Celdas Amarillas - FR-1.05)'
-                      : 'Weekly Recap Inputs (Yellow Entry Cells - FR-1.05)'}
+                      ? 'Entradas Semanales (Celdas Amarillas)'
+                      : 'Weekly Recap Inputs (Yellow Entry Cells)'}
                   </h3>
                   <p className="text-xs text-slate-500 mt-0.5">
                     {lang === 'ES'
@@ -1563,12 +1586,12 @@ export default function PortalPage() {
                 )}
               </form>
 
-              {/* Right: Automatic Calculation Sheet (FR-1.06 & Section 13.3) */}
+              {/* Right: Automatic Calculation Sheet (Section 13.3) */}
               <div className="lg:col-span-7 bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
                 <div className="border-b border-slate-100 pb-3 flex items-center justify-between">
                   <div>
                     <h3 className="font-bold text-sm text-slate-900">
-                      Automatic Weekly Recap Calculations (FR-1.06)
+                      Automatic Weekly Recap Calculations 
                     </h3>
                     <p className="text-xs text-slate-500">
                       Weekly Food Cost = McLane Food + Produce + Cash Paid Out (Food) − McLane Paid
@@ -1690,13 +1713,13 @@ export default function PortalPage() {
             </div>
 
             {/* ============================================================= */}
-            {/* PAID OUTS LOG & APPROVAL WORKFLOW (FR-1.07, FR-1.08, FR-1.11)  */}
+            {/* PAID OUTS LOG & APPROVAL WORKFLOW */}
             {/* ============================================================= */}
             <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 space-y-5">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
                 <div>
                   <h3 className="font-bold text-base text-slate-900">
-                    Paid Outs Log &amp; Approval Workflow (FR-1.07, FR-1.08, FR-1.11)
+                    Paid Outs Log &amp; Approval Workflow 
                   </h3>
                   <p className="text-xs text-slate-500">
                     Limits: GM up to $100 · Director of Operations $100.01–$1,000 · Owner above
@@ -1711,14 +1734,14 @@ export default function PortalPage() {
                   >
                     <option value="ALL">All Entry Types ({recap.paidOuts?.length || 0})</option>
                     <option value="MANUAL">Manual Portal Entries</option>
-                    <option value="LEGACY_IMPORT">Legacy Imported (FR-1.27)</option>
+                    <option value="LEGACY_IMPORT">Legacy Imported </option>
                   </select>
                   {recap.status !== 'LOCKED' && (
                     <button
                       onClick={() => setShowLegacyModal(true)}
                       className="text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-white font-semibold flex items-center gap-1"
                     >
-                      <Upload className="w-3.5 h-3.5" /> Import Legacy Paid-Outs (FR-1.27)
+                      <Upload className="w-3.5 h-3.5" /> Import Legacy Paid-Outs 
                     </button>
                   )}
                 </div>
@@ -1853,7 +1876,7 @@ export default function PortalPage() {
                   <tbody className="divide-y divide-slate-200">
                     {filteredPaidOuts.map((po: any) => (
                       <tr key={po.id} className={`hover:bg-slate-50 ${po.voidedAt ? 'opacity-60' : ''}`}>
-                        <td className="py-2.5 px-3 whitespace-nowrap">{po.date?.slice(0, 10)}</td>
+                        <td className="py-2.5 px-3 whitespace-nowrap">{fmtDate(po.date)}</td>
                         <td className="py-2.5 px-3 font-semibold text-slate-800">
                           {po.nature?.name}
                         </td>
@@ -1968,14 +1991,14 @@ export default function PortalPage() {
             />
 
             {/* ============================================================= */}
-            {/* PAID INS LOG (FR-1.09) & DAILY CASH DEPOSITS LOG (FR-1.10)     */}
+            {/* PAID INS LOG & DAILY CASH DEPOSITS LOG */}
             {/* ============================================================= */}
             <div className="grid lg:grid-cols-2 gap-6">
-              {/* Paid Ins Log (FR-1.09) */}
+              {/* Paid Ins Log */}
               <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 space-y-4">
                 <div>
                   <h3 className="font-bold text-sm text-slate-900">
-                    Paid Ins Log (FR-1.09 — McLane Credits &amp; Other Paid Ins)
+                    Paid Ins Log (McLane Credits &amp; Other Paid Ins)
                   </h3>
                   <p className="text-xs text-slate-500">
                     McLane Paid In automatically reduces Weekly Food Cost.
@@ -2046,7 +2069,7 @@ export default function PortalPage() {
                   <tbody className="divide-y divide-slate-200">
                     {(recap.paidIns || []).map((pi: any) => (
                       <tr key={pi.id} className={pi.voidedAt ? 'opacity-60' : ''}>
-                        <td className="py-2 px-2">{pi.date?.slice(0, 10)}</td>
+                        <td className="py-2 px-2">{fmtDate(pi.date)}</td>
                         <td className="py-2 px-2 font-semibold">{pi.nature?.name}</td>
                         <td className="py-2 px-2">
                           <span className={pi.voidedAt ? 'line-through' : ''}>{pi.description}</span>
@@ -2082,11 +2105,11 @@ export default function PortalPage() {
                 </table>
               </div>
 
-              {/* Daily Cash Deposits Log (FR-1.10) */}
+              {/* Daily Cash Deposits Log */}
               <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 space-y-4">
                 <div>
                   <h3 className="font-bold text-sm text-slate-900">
-                    Daily Cash Deposit Log (FR-1.10)
+                    Daily Cash Deposit Log 
                   </h3>
                   <p className="text-xs text-slate-500">
                     Over/(Short) is auto-calculated. A comment is mandatory whenever short.
@@ -2155,7 +2178,7 @@ export default function PortalPage() {
                   <tbody className="divide-y divide-slate-200">
                     {(recap.cashDeposits || []).map((cd: any) => (
                       <tr key={cd.id}>
-                        <td className="py-2 px-2">{cd.date?.slice(0, 10)}</td>
+                        <td className="py-2 px-2">{fmtDate(cd.date)}</td>
                         <td className="py-2 px-2 text-right">{fmtCurrency(cd.depositDue)}</td>
                         <td className="py-2 px-2 text-right">{fmtCurrency(cd.depositMade)}</td>
                         <td
@@ -2186,14 +2209,14 @@ export default function PortalPage() {
         )}
 
         {/* ================================================================= */}
-        {/* TAB 3: 52-WEEK SUMMARY & MONTHLY VIEW (FR-1.13 & FR-1.14)         */}
+        {/* TAB 3: 52-WEEK SUMMARY & MONTHLY VIEW */}
         {/* ================================================================= */}
         {activeTab === 'SUMMARY' && (
           <div className="space-y-6">
             <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex flex-wrap items-center justify-between gap-4">
               <div>
                 <h2 className="text-lg font-extrabold text-slate-900">
-                  Store Summary &amp; Monthly Ledger (FR-1.13 &amp; FR-1.14)
+                  Store Summary &amp; Monthly Ledger
                 </h2>
                 <p className="text-xs text-slate-500">
                   Switch between the 52-Week Store Summary and the Calendar Month Paid-Out / Paid-In
@@ -2209,7 +2232,7 @@ export default function PortalPage() {
                       : 'bg-slate-100 text-slate-700'
                   }`}
                 >
-                  52-Week Summary (FR-1.13)
+                  52-Week Summary 
                 </button>
                 <button
                   onClick={() => setSummarySubView('MONTHLY')}
@@ -2219,7 +2242,7 @@ export default function PortalPage() {
                       : 'bg-slate-100 text-slate-700'
                   }`}
                 >
-                  Monthly View by Date (FR-1.14)
+                  Monthly View by Date 
                 </button>
               </div>
             </div>
@@ -2348,7 +2371,7 @@ export default function PortalPage() {
                       <tbody className="divide-y divide-slate-200">
                         {monthlyData.paidOuts.map((po: any) => (
                           <tr key={po.id}>
-                            <td className="py-2 px-3">{po.date?.slice(0, 10)}</td>
+                            <td className="py-2 px-3">{fmtDate(po.date)}</td>
                             <td className="py-2 px-3">W{po.week?.weekNo}</td>
                             <td className="py-2 px-3 font-semibold">{po.nature?.name}</td>
                             <td className="py-2 px-3">{po.description}</td>
@@ -2368,14 +2391,14 @@ export default function PortalPage() {
         )}
 
         {/* ================================================================= */}
-        {/* TAB 4: EXPENSE MANAGEMENT WORKFLOW (FR-1.23 & FR-1.24)            */}
+        {/* TAB 4: EXPENSE MANAGEMENT WORKFLOW */}
         {/* ================================================================= */}
         {activeTab === 'EXPENSES' && (
           <div className="space-y-6">
             <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
               <div>
                 <h2 className="text-lg font-extrabold text-slate-900">
-                  Expense &amp; Purchase Request Management (FR-1.23 &amp; FR-1.24)
+                  Expense &amp; Purchase Request Management
                 </h2>
                 <p className="text-xs text-slate-500">
                   Workflow: <strong>Submitted → Approved → Paid → Booked</strong>. Limits: GM up to
@@ -2593,7 +2616,7 @@ export default function PortalPage() {
         )}
 
         {/* ================================================================= */}
-        {/* TAB 5: STAFF MEMOS & ACKNOWLEDGMENTS (FR-1.25)                    */}
+        {/* TAB 5: STAFF MEMOS & ACKNOWLEDGMENTS */}
         {/* ================================================================= */}
         {activeTab === 'MEMOS' && (
           <div className="space-y-6">
@@ -2603,7 +2626,7 @@ export default function PortalPage() {
                 className="no-print bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4"
               >
                 <h3 className="font-bold text-base text-slate-900">
-                  Publish Official Staff Memo (FR-1.25)
+                  Publish Official Staff Memo 
                 </h3>
                 <div className="grid sm:grid-cols-3 gap-4">
                   <div className="sm:col-span-2">
@@ -2684,7 +2707,7 @@ export default function PortalPage() {
                         <h3 className="inline font-bold text-base text-slate-900">{m.title}</h3>
                         <div className="text-xs text-slate-500 mt-1">
                           Signed by: <strong>{m.signedByName}</strong>, {m.signedByTitle} ·
-                          Published {new Date(m.publishedAt).toLocaleDateString()}
+                          Published {fmtDate(m.publishedAt)}
                         </div>
                       </div>
                       <button
@@ -2707,7 +2730,7 @@ export default function PortalPage() {
                             key={a.id}
                             className="inline-block ml-1.5 px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 text-[11px]"
                           >
-                            ✓ {a.user?.name} ({new Date(a.readAt).toLocaleDateString()})
+                            ✓ {a.user?.name} ({fmtDate(a.readAt)})
                           </span>
                         ))}
                       </div>
@@ -2740,7 +2763,7 @@ export default function PortalPage() {
         )}
 
         {/* ================================================================= */}
-        {/* TAB 6: STORES MASTER, SIGN-UP APPROVALS, ROLES & AUDIT (FR-1.01+) */}
+        {/* TAB 6: STORES MASTER, SIGN-UP APPROVALS, ROLES & AUDIT (+) */}
         {/* ================================================================= */}
         {activeTab === 'ADMIN' && (
           <div className="flex flex-wrap gap-2">
@@ -2750,6 +2773,7 @@ export default function PortalPage() {
                 { key: 'ROLES', label: 'Roles & Permissions', icon: ShieldCheck, show: can(user, 'role.manage', 'user.manage') },
                 { key: 'MASTER', label: 'Master Data & Approval Limits', icon: Database, show: true },
                 { key: 'STORES', label: 'Store Settings & Hours', icon: StoreIcon, show: true },
+                { key: 'CARDS', label: 'Dashboard Cards', icon: LayoutDashboard, show: can(user, 'dashboardcards.manage') },
               ] as const
             )
               .filter((t) => t.show)
@@ -2776,17 +2800,114 @@ export default function PortalPage() {
             user={user}
             section={adminSection}
             stores={stores}
+            entities={entities}
             showMessage={showMessage}
             onStoresChanged={async () => setStores(await apiFetch('/master/stores'))}
+            moduleCatalog={MODULE_CATALOG}
+            onCardsChanged={loadDashboardCards}
           />
         )}
         {activeTab === 'ADMIN' && adminSection === 'USERS' && (
           <div className="space-y-6">
-            {/* Pending Sign-Up Requests (FR-1.21) */}
+            {/* Create User directly — no sign-up request needed */}
+            <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+              <div className="flex items-center justify-between">
+                <h3 className="font-bold text-base text-slate-900 flex items-center gap-2">
+                  <UserPlus className="w-5 h-5 text-emerald-600" /> Create User
+                </h3>
+                <button
+                  onClick={() => setShowCreateUser((v) => !v)}
+                  className="text-xs px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-bold flex items-center gap-1"
+                >
+                  <Plus className="w-3.5 h-3.5" /> {showCreateUser ? 'Cancel' : 'Create User'}
+                </button>
+              </div>
+              {showCreateUser && (
+                <form onSubmit={handleCreateUser} className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3 p-4 rounded-xl bg-slate-50 border border-slate-200">
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">Full Name</label>
+                    <input
+                      required
+                      value={newUser.name}
+                      onChange={(e) => setNewUser({ ...newUser, name: e.target.value })}
+                      className="w-full px-2 py-1.5 rounded border border-slate-300 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">Email</label>
+                    <input
+                      required
+                      type="email"
+                      value={newUser.email}
+                      onChange={(e) => setNewUser({ ...newUser, email: e.target.value })}
+                      className="w-full px-2 py-1.5 rounded border border-slate-300 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">Initial Password</label>
+                    <input
+                      required
+                      type="text"
+                      minLength={8}
+                      placeholder="At least 8 characters"
+                      value={newUser.password}
+                      onChange={(e) => setNewUser({ ...newUser, password: e.target.value })}
+                      className="w-full px-2 py-1.5 rounded border border-slate-300 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">Role</label>
+                    <select
+                      value={newUser.role}
+                      onChange={(e) => setNewUser({ ...newUser, role: e.target.value })}
+                      className="w-full px-2 py-1.5 rounded border border-slate-300 text-xs bg-white"
+                    >
+                      <option value="OWNER">Owner</option>
+                      <option value="DIR_OPS">Director of Operations</option>
+                      <option value="ACCOUNTANT">Accountant</option>
+                      <option value="GM">GM (General Manager)</option>
+                      <option value="MUM">MUM (Multi-Unit Support)</option>
+                      <option value="SHIFT_MGR">Shift Manager</option>
+                      <option value="VIEWER">Viewer</option>
+                    </select>
+                  </div>
+                  <div className="sm:col-span-2 lg:col-span-2">
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">Store Access (first checked = home store)</label>
+                    <div className="flex flex-wrap gap-2">
+                      {stores.map((s) => {
+                        const checked = newUser.storeIds.includes(s.id);
+                        return (
+                          <button
+                            type="button"
+                            key={s.id}
+                            onClick={() =>
+                              setNewUser({
+                                ...newUser,
+                                storeIds: checked ? newUser.storeIds.filter((id) => id !== s.id) : [...newUser.storeIds, s.id],
+                              })
+                            }
+                            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border ${checked ? 'bg-slate-900 text-amber-400 border-slate-900' : 'bg-white text-slate-600 border-slate-300'}`}
+                          >
+                            #{s.storeNo} {s.city}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                  <div className="flex items-end">
+                    <button type="submit" className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold">
+                      Create User
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
+
+            {/* Pending Sign-Up Requests */}
             <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
               <h3 className="font-bold text-base text-slate-900 flex items-center gap-2">
                 <UserCheck className="w-5 h-5 text-amber-500" /> Pending Account Sign-Up Requests
-                (FR-1.21)
+
               </h3>
               <div className="overflow-x-auto">
                 <table className="w-full text-xs text-left">
@@ -2839,11 +2960,11 @@ export default function PortalPage() {
               </div>
             </div>
 
-            {/* Store Master & Contact Single Source of Truth (FR-1.01 & FR-1.26) */}
+            {/* Store Master & Contact Single Source of Truth */}
             <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
               <h3 className="font-bold text-base text-slate-900 flex items-center gap-2">
                 <Building2 className="w-5 h-5 text-red-600" /> Store &amp; Entity Master Directory
-                (FR-1.01 &amp; FR-1.26 Single Source for Vendor Forms)
+                (Single Source for Vendor Forms)
               </h3>
               <div className="overflow-x-auto">
                 <table className="w-full text-xs text-left">
@@ -2852,7 +2973,7 @@ export default function PortalPage() {
                       <th className="py-2.5 px-3">Store # / Denny&apos;s #</th>
                       <th className="py-2.5 px-3">Legal Entity &amp; ADP Code</th>
                       <th className="py-2.5 px-3">Store Phone &amp; Email</th>
-                      <th className="py-2.5 px-3">Hiring Email (FR-1.26)</th>
+                      <th className="py-2.5 px-3">Hiring Email </th>
                       <th className="py-2.5 px-3">GM &amp; Secondary Contact</th>
                       <th className="py-2.5 px-3">Targets (Labor / Food)</th>
                     </tr>
@@ -2895,11 +3016,11 @@ export default function PortalPage() {
               </div>
             </div>
 
-            {/* Dual-Store GM / MUM Assignment & Out-of-Office Delegation (FR-1.02 & FR-1.24) */}
+            {/* Dual-Store GM / MUM Assignment & Out-of-Office Delegation */}
             <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
               <h3 className="font-bold text-base text-slate-900">
-                Users, Multi-Store GM / MUM Coverage (FR-1.02) &amp; Out-of-Office Delegates
-                (FR-1.24)
+                Users, Multi-Store GM / MUM Coverage &amp; Out-of-Office Delegates
+                
               </h3>
 
               <form
@@ -2988,7 +3109,7 @@ export default function PortalPage() {
                       <th className="py-2.5 px-3">User</th>
                       <th className="py-2.5 px-3">Primary Role &amp; MFA</th>
                       <th className="py-2.5 px-3">Assigned Stores (GM / MUM)</th>
-                      <th className="py-2.5 px-3">Out-of-Office Delegate (FR-1.24)</th>
+                      <th className="py-2.5 px-3">Out-of-Office Delegate </th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200">
@@ -3049,11 +3170,10 @@ export default function PortalPage() {
               </div>
             </div>
 
-            {/* Immutable Audit Trail (FR-1.19) */}
+            {/* Immutable Audit Trail */}
             <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
               <h3 className="font-bold text-base text-slate-900 flex items-center gap-2">
-                <ShieldAlert className="w-5 h-5 text-slate-700" /> System Audit Trail (FR-1.19 &amp;
-                NFR-S6)
+                <ShieldAlert className="w-5 h-5 text-slate-700" /> System Audit Trail
               </h3>
               <div className="overflow-x-auto max-h-96">
                 <table className="w-full text-xs text-left">
@@ -3091,7 +3211,7 @@ export default function PortalPage() {
           </div>
         )}
         {/* ================================================================= */}
-        {/* PHASE 2: INVENTORY, MCLANE ORDER GUIDE & FOOD COST (FR-2.01–2.18) */}
+        {/* PHASE 2: INVENTORY, MCLANE ORDER GUIDE & FOOD COST (2.18) */}
         {/* ================================================================= */}
         {activeTab === 'APPROVALS' && (
           <ApprovalsView
@@ -3166,7 +3286,7 @@ export default function PortalPage() {
           />
         )}
         {/* ================================================================= */}
-        {/* PHASE 3: PAYROLL, TIP CREDIT AUDIT & HR ONBOARDING (FR-3.01–3.21) */}
+        {/* PHASE 3: PAYROLL, TIP CREDIT AUDIT & HR ONBOARDING (3.21) */}
         {/* ================================================================= */}
         {activeTab === 'PAYROLL' && (
           <PayrollModuleView
@@ -3178,7 +3298,7 @@ export default function PortalPage() {
           />
         )}
         {/* ================================================================= */}
-        {/* PHASE 4: DSR, 3PD PAYOUTS, DFO INVOICES & ENTITY P&L (FR-4.01–4.20)*/}
+        {/* PHASE 4: DSR, 3PD PAYOUTS, DFO INVOICES & ENTITY P&L (4.20)*/}
         {/* ================================================================= */}
         {activeTab === 'FINANCIALS' && (
           <FinancialsModuleView
@@ -3191,7 +3311,7 @@ export default function PortalPage() {
           />
         )}
         {/* ================================================================= */}
-        {/* PHASE 5: BRAND KPIS, REVIEWS, AUDITS, FACILITIES & M&A (FR-5.01–20)*/}
+        {/* PHASE 5: BRAND KPIS, REVIEWS, AUDITS, FACILITIES & M&A (20)*/}
         {/* ================================================================= */}
         {activeTab === 'PERFORMANCE' && (
           <PerformanceModuleView
@@ -3202,15 +3322,14 @@ export default function PortalPage() {
             showMessage={showMessage}
           />
         )}
-        </main>
-      </div>
+      </main>
 
-      {/* Reopen Locked Week Modal (FR-1.12) */}
+      {/* Reopen Locked Week Modal */}
       {showReopenModal && (
         <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4">
             <h3 className="font-bold text-base text-slate-900">
-              Reopen Locked Week (FR-1.12 Audit Requirement)
+              Reopen Locked Week (Audit Requirement)
             </h3>
             <p className="text-xs text-slate-600">
               Only the Director of Operations or Owner can reopen a locked week. Please enter the
@@ -3241,12 +3360,12 @@ export default function PortalPage() {
         </div>
       )}
 
-      {/* Legacy Paid-Out Importer Modal (FR-1.27) */}
+      {/* Legacy Paid-Out Importer Modal */}
       {showLegacyModal && (
         <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-lg w-full p-6 space-y-4">
             <h3 className="font-bold text-base text-slate-900">
-              Import &amp; Map Legacy Paid-Out Workbook Rows (FR-1.27)
+              Import &amp; Map Legacy Paid-Out Workbook Rows 
             </h3>
             <p className="text-xs text-slate-600">
               Paste rows in format <code>YYYY-MM-DD | Amount | Free-Text Reason | Description</code>.
@@ -3278,7 +3397,7 @@ export default function PortalPage() {
         </div>
       )}
 
-      {/* Accountant Record Payment Modal (FR-1.23) */}
+      {/* Accountant Record Payment Modal */}
       {payModalExpId && (
         <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
           <form
@@ -3286,7 +3405,7 @@ export default function PortalPage() {
             className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4"
           >
             <h3 className="font-bold text-base text-slate-900">
-              Record Expense Payment (Accountant — FR-1.23)
+              Record Expense Payment (Accountant)
             </h3>
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">Payment Method</label>
@@ -3330,7 +3449,7 @@ export default function PortalPage() {
         </div>
       )}
 
-      {/* Accountant Book Expense Modal (FR-1.23) */}
+      {/* Accountant Book Expense Modal */}
       {bookModalExpId && (
         <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
           <form
@@ -3338,7 +3457,7 @@ export default function PortalPage() {
             className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4"
           >
             <h3 className="font-bold text-base text-slate-900">
-              Book Expense to Entity General Ledger (FR-1.23)
+              Book Expense to Entity General Ledger 
             </h3>
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">
@@ -3381,7 +3500,7 @@ function ScanSummary({ scan, week, fmt }: { scan: any; week: any; fmt: (n: numbe
   const outside = scan.date && start && end && (scan.date < start || scan.date > end);
   const warns: string[] = [
     ...(scan.warnings || []),
-    ...(outside ? [`The receipt is dated ${scan.date}, outside the selected week. Pick the right week or date.`] : []),
+    ...(outside ? [`The receipt is dated ${fmtDate(scan.date)}, outside the selected week. Pick the right week or date.`] : []),
   ];
   return (
     <div className="sm:col-span-6 p-3 rounded-lg bg-white border border-amber-200 text-xs space-y-1.5">

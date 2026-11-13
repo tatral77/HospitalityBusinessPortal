@@ -198,7 +198,7 @@ export class InventoryService {
     const officeRoles: Role[] = [Role.OWNER, Role.DIR_OPS, Role.ACCOUNTANT];
     if (!officeRoles.includes(user.primaryRole)) {
       throw new ForbiddenException(
-        'Only Office users (Owner, Director of Operations, Accountant) can update produce prices; store users cannot (FR-2.04).',
+        'Only Office users (Owner, Director of Operations, Accountant) can update produce prices; store users cannot.',
       );
     }
 
@@ -279,7 +279,7 @@ export class InventoryService {
     const total = round2(Number(dto.total));
     const foodAmount = round2(Number(dto.foodAmount));
     if (total <= 0) {
-      throw new BadRequestException('Invoice/Credit total must be a positive amount (FR-2.06).');
+      throw new BadRequestException('Invoice/Credit total must be a positive amount.');
     }
     if (foodAmount > total) {
       throw new BadRequestException('Food portion cannot exceed total invoice amount.');
@@ -287,7 +287,7 @@ export class InventoryService {
 
     if (dto.type === 'CREDIT' && !dto.reasonCode?.trim()) {
       throw new BadRequestException(
-        'Credit memos require a reason code (Add On, Damaged, Refusal, Route Return Shortage, Spoilage, Shortage, Mispick) (FR-2.06).',
+        'Credit memos require a reason code (Add On, Damaged, Refusal, Route Return Shortage, Spoilage, Shortage, Mispick).',
       );
     }
 
@@ -419,7 +419,7 @@ export class InventoryService {
   }
 
   // ==========================================================================
-  // MONTHLY INVENTORY COUNT & FOOD COST ENGINE (FR-2.09 to FR-2.15)
+  // MONTHLY INVENTORY COUNT & FOOD COST ENGINE (to)
   // ==========================================================================
 
   // FR-2.10: Calculate line cases and value
@@ -427,7 +427,7 @@ export class InventoryService {
     const b = Number(boxes || 0);
     const p = Number(packets || 0);
 
-    // Produce items: cases * casePrice + partials * partialPrice (FR-2.04, FR-2.10)
+    // Produce items: cases * casePrice + partials * partialPrice 
     if (item.homeArea === 'Produce' || item.vendorName === 'Brothers Produce') {
       const caseVal = b * Number(item.casePrice || 0);
       const partialVal = p * Number(item.partialPrice || 0);
@@ -447,7 +447,7 @@ export class InventoryService {
   async getOrCreateMonthlyCount(user: any, storeId: string, year: number, month: number) {
     this.auth.assertStoreAccess(user, storeId);
 
-    // Check prior month closing inventory to carry over automatically (FR-2.11)
+    // Check prior month closing inventory to carry over automatically 
     const prevYear = month === 1 ? year - 1 : year;
     const prevMonth = month === 1 ? 12 : month - 1;
     const priorCount = await this.prisma.inventoryCount.findUnique({
@@ -582,11 +582,11 @@ export class InventoryService {
       const lastMonthItemVal = priorLineMap.get(line.itemId) || 0;
       if (lastMonthItemVal > 0 && line.value > lastMonthItemVal * 3) {
         warnings.push(
-          `Line "${line.item.description}" in ${line.location} ($${line.value.toFixed(2)}) is more than 3× last month ($${lastMonthItemVal.toFixed(2)}) — check if packets were entered as boxes (FR-2.13).`,
+          `Line "${line.item.description}" in ${line.location} ($${line.value.toFixed(2)}) is more than 3× last month ($${lastMonthItemVal.toFixed(2)}) — check if packets were entered as boxes.`,
         );
       } else if (line.value > 2500) {
         warnings.push(
-          `High line value warning: "${line.item.description}" in ${line.location} is $${line.value.toFixed(2)} (FR-2.13).`,
+          `High line value warning: "${line.item.description}" in ${line.location} is $${line.value.toFixed(2)}.`,
         );
       }
     }
@@ -670,7 +670,7 @@ export class InventoryService {
       const delta = Math.abs(foodCostPct - priorCount.foodCostPct);
       if (delta > 2.0) {
         warnings.push(
-          `Food Cost % (${foodCostPct.toFixed(2)}%) moved by ${delta.toFixed(2)} points from prior month (${priorCount.foodCostPct.toFixed(2)}%) — exceeds 2.0 pt threshold (FR-2.13).`,
+          `Food Cost % (${foodCostPct.toFixed(2)}%) moved by ${delta.toFixed(2)} points from prior month (${priorCount.foodCostPct.toFixed(2)}%) — exceeds 2.0 pt threshold.`,
         );
       }
     }
@@ -683,7 +683,7 @@ export class InventoryService {
     if (!count.countedByProduce) missingCountedBy.push('Produce');
     if (missingCountedBy.length > 0) {
       warnings.push(
-        `Counted By signature required before submit for: ${missingCountedBy.join(', ')} (FR-2.13).`,
+        `Counted By signature required before submit for: ${missingCountedBy.join(', ')}.`,
       );
     }
 
@@ -990,7 +990,7 @@ export class InventoryService {
       const p = dto.countedByProduce ?? count.countedByProduce;
       if (!f || !c || !d || !p) {
         throw new BadRequestException(
-          'Cannot submit monthly inventory until "Counted By" is entered on all 4 storage areas (Freezer, Cooler, Dry Storage, Produce) (FR-2.13).',
+          'Cannot submit monthly inventory until "Counted By" is entered on all 4 storage areas (Freezer, Cooler, Dry Storage, Produce).',
         );
       }
     }

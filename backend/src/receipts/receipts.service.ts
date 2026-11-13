@@ -6,6 +6,18 @@ import { AttachmentsService, UploadedFileLike } from '../files/attachments.servi
 import { pdfToText } from '../invoices/pdf-text.util';
 import { ParsedReceipt, parseReceiptText } from './receipt-parser';
 
+/**
+ * Looser than invoices/mclane-parser's looksLikeMcLane, which needs
+ * layout-preserving text ("INVOICE NUMBER" immediately followed by its
+ * digits, a layout-only adjacency). This only has to rule a McLane invoice
+ * out of the receipt scanner, so it checks for the vendor name and the
+ * "Customer Account Summary" heading as plain substrings — both survive
+ * raw-mode extraction too (confirmed against a real McLane PDF).
+ */
+function looksLikeMcLaneAnyMode(text: string): boolean {
+  return /mclane/i.test(text) && /customer account summary/i.test(text);
+}
+
 // tesseract.js runs Tesseract OCR in WebAssembly; the English model ships in
 // @tesseract.js-data/eng so nothing is downloaded at runtime.
 // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -79,6 +91,15 @@ export class ReceiptsService implements OnModuleDestroy {
       if (!text.trim()) {
         throw new BadRequestException(
           'This PDF is a scanned image with no text. Take a photo of the receipt (JPG/PNG) and scan that instead, or enter the details by hand.',
+        );
+      }
+      // A McLane account statement isn't a receipt — its "Account Totals" come from the
+      // Customer Account Summary block (Invoices → Upload Invoice reads that correctly),
+      // not a simple "Total" line, so the fallback below would silently pick the largest
+      // line-item price on the page as the "total" instead of flagging the mismatch.
+      if (looksLikeMcLaneAnyMode(text)) {
+        throw new BadRequestException(
+          'This is a McLane invoice, not a receipt — upload it from Payables → Upload Invoice instead, which reads its multi-page totals correctly.',
         );
       }
       source = 'PDF_TEXT';

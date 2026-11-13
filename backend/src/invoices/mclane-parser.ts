@@ -78,7 +78,7 @@ function parseMMDDYY(s: string): Date {
   return new Date(Date.UTC(year, mm - 1, dd, 12));
 }
 
-/** McLane exception codes on lines, mapped to this app's credit reason codes (FR-2.06). */
+/** McLane exception codes on lines, mapped to this app's credit reason codes. */
 export const MCLANE_EXCEPTION_REASONS: Record<string, string> = {
   ADO: 'Add On',
   DMG: 'Damaged',

@@ -289,7 +289,7 @@ export class FinancialsService {
         totalInvoiceAmount,
         hasVarianceFlag,
         varianceNotes: hasVarianceFlag
-          ? `Variance Flagged (FR-4.13): DFO Sales Base $${salesBase.toFixed(2)} vs DSR Adjusted Net Sales $${dsrNetSalesCompare.toFixed(2)}`
+          ? `Variance Flagged: DFO Sales Base $${salesBase.toFixed(2)} vs DSR Adjusted Net Sales $${dsrNetSalesCompare.toFixed(2)}`
           : `Verified: Royalty ($${royaltyBilled.toFixed(2)} = 4.5%), Advertising ($${advertisingBilled.toFixed(2)} = 3.0%) & BBF ($${bbfBilled.toFixed(2)} = 1.0%) match DSR Net Sales.`,
         lines: {
           create: [
@@ -345,7 +345,7 @@ export class FinancialsService {
       orderBy: { date: 'desc' },
     });
 
-    // Build P&L by Section (FR-4.15 & FR-4.16)
+    // Build P&L by Section 
     const sectionOrder = [
       'Revenue',
       'COGS',
@@ -397,7 +397,7 @@ export class FinancialsService {
         isOperating: sec !== 'Non-Operating',
         monthlyAmount: amount,
         ytdAmount: Number((amount * 10).toFixed(2)), // 10-month YTD through October 2026
-        ttmAmount: Number((amount * 12).toFixed(2)), // Trailing 12 Months (TTM) for Lender Package (FR-4.17)
+        ttmAmount: Number((amount * 12).toFixed(2)), // Trailing 12 Months (TTM) for Lender Package 
         pctOfSales,
       };
     });

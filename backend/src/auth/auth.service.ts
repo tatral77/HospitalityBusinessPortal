@@ -40,7 +40,7 @@ export class AuthService {
       });
       if (pending && pending.status === 'PENDING') {
         throw new ForbiddenException(
-          'Your account request is pending approval by the Owner or Director of Operations (FR-1.21).',
+          'Your account request is pending approval by the Owner or Director of Operations.',
         );
       }
       throw new UnauthorizedException('Invalid email or password.');
@@ -135,8 +135,62 @@ export class AuthService {
       name: created.name,
       status: created.status,
       message:
-        'Sign-up request submitted. An Owner or Director of Operations must approve your account and assign stores before you can access the portal (FR-1.21).',
+        'Sign-up request submitted. An Owner or Director of Operations must approve your account and assign stores before you can access the portal.',
     };
+  }
+
+  /** Admin-direct equivalent of approving a sign-up request — same user/store-role shape, but with an admin-chosen password and no pending request involved. */
+  async createUser(
+    actor: any,
+    dto: { email: string; name: string; password: string; role: Role; storeIds?: string[]; homeStoreId?: string },
+  ) {
+    if (actor.primaryRole !== Role.OWNER && actor.primaryRole !== Role.DIR_OPS) {
+      throw new ForbiddenException('Only Owner or Director of Operations can create users.');
+    }
+    const email = dto.email.trim().toLowerCase();
+    if (!email || !dto.name?.trim()) {
+      throw new BadRequestException('Name and email are required.');
+    }
+    if (!dto.password || dto.password.length < 8) {
+      throw new BadRequestException('Password must be at least 8 characters.');
+    }
+    const existingUser = await this.prisma.user.findUnique({ where: { email } });
+    if (existingUser) {
+      throw new BadRequestException('An account with this email already exists.');
+    }
+
+    const role = dto.role || Role.GM;
+    const mfaEnabled = ([Role.OWNER, Role.DIR_OPS, Role.ACCOUNTANT] as Role[]).includes(role);
+    const passwordHash = await bcrypt.hash(dto.password, 10);
+
+    const newUser = await this.prisma.user.create({
+      data: { email, name: dto.name.trim(), passwordHash, primaryRole: role, mfaEnabled, status: 'ACTIVE' },
+    });
+
+    const storeIds = dto.storeIds || [];
+    for (let i = 0; i < storeIds.length; i++) {
+      const storeId = storeIds[i];
+      await this.prisma.userStoreRole.create({
+        data: {
+          userId: newUser.id,
+          storeId,
+          role,
+          isHomeStore: dto.homeStoreId ? dto.homeStoreId === storeId : i === 0,
+        },
+      });
+    }
+
+    await this.audit.log({
+      actorId: actor.id,
+      actorEmail: actor.email,
+      actorRole: actor.primaryRole,
+      objectType: 'USER',
+      objectId: newUser.id,
+      action: 'CREATE_USER',
+      newValue: { email, name: newUser.name, role, storeIds },
+    });
+
+    return this.getUserById(newUser.id);
   }
 
   async listSignupRequests() {
@@ -157,7 +211,7 @@ export class AuthService {
     },
   ) {
     if (actor.primaryRole !== Role.OWNER && actor.primaryRole !== Role.DIR_OPS) {
-      throw new ForbiddenException('Only Owner or Director of Operations can approve sign-up requests (FR-1.21).');
+      throw new ForbiddenException('Only Owner or Director of Operations can approve sign-up requests.');
     }
 
     const req = await this.prisma.signupRequest.findUnique({ where: { id: requestId } });

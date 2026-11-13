@@ -151,7 +151,7 @@ export class SchedulingService {
     if (emp.status === 'TERMINATED') throw new BadRequestException(`${emp.name} is terminated.`);
     const open = emp.onboardingTasks.filter((t) => t.requiredBeforeSchedule && !t.completed);
     if (open.length) {
-      throw new BadRequestException(`Cannot schedule ${emp.name} (FR-3.12): ${open.length} required onboarding item(s) are incomplete.`);
+      throw new BadRequestException(`Cannot schedule ${emp.name}: ${open.length} required onboarding item(s) are incomplete.`);
     }
     const date = new Date(String(input.date).slice(0, 10) + 'T12:00:00.000Z');
     if (isNaN(date.getTime())) throw new BadRequestException('Shift date is not valid.');

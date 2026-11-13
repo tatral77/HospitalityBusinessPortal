@@ -53,6 +53,24 @@ export class AuthController {
     return this.authService.listSignupRequests();
   }
 
+  /** Admin-direct creation (no self-signup round trip) — Owner/Director of Ops only, enforced in the service. */
+  @UseGuards(JwtAuthGuard)
+  @Post('users')
+  async createUser(
+    @Request() req: any,
+    @Body()
+    body: {
+      email: string;
+      name: string;
+      password: string;
+      role: Role;
+      storeIds?: string[];
+      homeStoreId?: string;
+    },
+  ) {
+    return this.authService.createUser(req.user, body);
+  }
+
   @UseGuards(JwtAuthGuard)
   @Post('signup-requests/:id/decide')
   async decideSignupRequest(

@@ -40,6 +40,12 @@ const JOB_TITLES = [
   { code: '51', name: 'Hourly GM', department: 'MGMT', tipped: false, defaultRate: 18.0 },
 ];
 
+// Matches frontend TabKey (DASHBOARD excluded — it's the launcher itself, not a card on it).
+const DASHBOARD_CARDS = [
+  'APPROVALS', 'RECAP', 'INVENTORY', 'PAYABLES', 'PAYROLL', 'WORKFORCE',
+  'FINANCIALS', 'PERFORMANCE', 'SUMMARY', 'REPORTS', 'EXPENSES', 'MEMOS', 'ADMIN',
+];
+
 export async function seedPlatform(prisma: PrismaClient) {
   await syncPermissionCatalog(prisma);
 
@@ -100,6 +106,14 @@ export async function seedPlatform(prisma: PrismaClient) {
   for (let i = 0; i < JOB_TITLES.length; i++) {
     const t = JOB_TITLES[i];
     await prisma.jobTitle.upsert({ where: { code: t.code }, update: {}, create: { ...t, sortOrder: i } });
+  }
+
+  // One row per manageable Dashboard card (frontend TabKey, DASHBOARD excluded) in the
+  // order the sidebar used to show them. `update: {}` keeps this idempotent without
+  // clobbering an admin's later edits on reseed.
+  for (let i = 0; i < DASHBOARD_CARDS.length; i++) {
+    const key = DASHBOARD_CARDS[i];
+    await prisma.dashboardCardConfig.upsert({ where: { key }, update: {}, create: { key, active: true, sortOrder: i } });
   }
 
   // Store hours: travel-center stores (#8594 Tulsa, #9318 Lake Charles) are 24h; others 6am–11pm.

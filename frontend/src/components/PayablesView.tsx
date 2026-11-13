@@ -21,6 +21,7 @@ import {
   inputCls,
   theadCls,
   thCls,
+  toDateInputValue,
   useReasonPrompt,
 } from './ui';
 
@@ -401,7 +402,7 @@ function InvoiceDetail({
       setEdit({
         vendorName: data.vendorName,
         invoiceNo: data.invoiceNo,
-        date: fmtDate(data.date),
+        date: toDateInputValue(data.date),
         total: data.total,
         foodAmount: data.foodAmount,
         termsDays: data.termsDays,

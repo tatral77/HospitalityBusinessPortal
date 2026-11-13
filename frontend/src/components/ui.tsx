@@ -16,10 +16,19 @@ export function fmtPct(val: number | undefined | null): string {
   return `${Number(val || 0).toFixed(2)}%`;
 }
 
-export function fmtDate(val: string | Date | undefined | null): string {
-  if (!val) return '—';
+/** Raw yyyy-mm-dd, the value a native `<input type="date">` requires — never reformat this one for display. */
+export function toDateInputValue(val: string | Date | undefined | null): string {
+  if (!val) return '';
   const s = typeof val === 'string' ? val : val.toISOString();
   return s.slice(0, 10);
+}
+
+/** Display format: mm-dd-yyyy. Sliced directly off the ISO string (not `Date#toLocaleDateString`) so a UTC-midnight date never shifts a day from the viewer's timezone. */
+export function fmtDate(val: string | Date | undefined | null): string {
+  const iso = toDateInputValue(val);
+  if (!iso) return '—';
+  const [y, m, d] = iso.split('-');
+  return `${m}-${d}-${y}`;
 }
 
 export function fmtDateTime(val: string | undefined | null): string {
@@ -119,16 +128,21 @@ export function Modal({
       <div
         role="dialog"
         aria-modal="true"
-        className={`bg-white rounded-2xl shadow-2xl border border-slate-200 w-full ${wide ? 'max-w-4xl' : 'max-w-lg'} my-10`}
+        className={`bg-white rounded-2xl shadow-2xl border border-slate-200 w-full ${wide ? 'max-w-4xl' : 'max-w-lg'} my-10 max-h-[85vh] flex flex-col`}
         onMouseDown={(e) => e.stopPropagation()}
       >
-        <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
+        <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between shrink-0">
           <h3 className="font-bold text-sm text-slate-900">{title}</h3>
           <button onClick={onClose} className="p-1 rounded hover:bg-slate-100 text-slate-500" aria-label="Close">
             <X className="w-4 h-4" />
           </button>
         </div>
-        <div className="p-5">{children}</div>
+        {/* A long invoice/report can be taller than the viewport — the backdrop's own
+            overflow-y-auto isn't reliably reachable by mouse-wheel once the page itself
+            has no more room to scroll (confirmed: a real wheel scroll over the dialog
+            moved the page, not the dialog, and left it stuck). Scrolling the content
+            pane itself, bounded by max-h-[85vh] on the card above, always works. */}
+        <div className="p-5 overflow-y-auto min-h-0">{children}</div>
       </div>
     </div>
   );
