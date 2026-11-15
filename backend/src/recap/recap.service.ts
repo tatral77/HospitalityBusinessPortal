@@ -282,6 +282,7 @@ export class RecapService {
     weekId: string,
     dto: {
       date: string;
+      timeOfDay?: string;
       amount: number;
       natureId: string;
       description: string;
@@ -306,11 +307,24 @@ export class RecapService {
     // Allow dates falling on the calendar days of weekStart..weekEnd
     const weekStartDay = new Date(weekStart.toISOString().slice(0, 10) + 'T00:00:00.000Z');
     const weekEndDay = new Date(weekEnd.toISOString().slice(0, 10) + 'T23:59:59.999Z');
+    const weekEndDayStr = weekEnd.toISOString().slice(0, 10);
 
     if (isNaN(poDate.getTime()) || poDate < weekStartDay || poDate > weekEndDay) {
       throw new BadRequestException(
         `Paid-out date (${dto.date}) must fall inside the selected Denny's week (${recap.week.startsAt.toISOString().slice(0, 10)} to ${recap.week.endsAt.toISOString().slice(0, 10)}).`,
       );
+    }
+
+    // The week closes 7:00 AM on its last calendar day, so an entry dated that
+    // day is ambiguous between this week and next — require a time and reject
+    // anything after 7:00 AM.
+    if (poDate.toISOString().slice(0, 10) === weekEndDayStr) {
+      if (!dto.timeOfDay) {
+        throw new BadRequestException('Enter the time of the paid out — the week closes at 7:00 AM that day.');
+      }
+      if (dto.timeOfDay > '07:00') {
+        throw new BadRequestException('Paid out was done after 7:am so this paidout belongs to next week');
+      }
     }
 
     const nature = await this.prisma.paidOutNature.findUnique({ where: { id: dto.natureId } });
@@ -547,6 +561,7 @@ export class RecapService {
     weekId: string,
     dto: {
       date: string;
+      timeOfDay?: string;
       amount: number;
       natureId: string;
       description: string;
@@ -560,11 +575,24 @@ export class RecapService {
     const piDate = new Date(dto.date);
     const weekStartDay = new Date(recap.week.startsAt.toISOString().slice(0, 10) + 'T00:00:00.000Z');
     const weekEndDay = new Date(recap.week.endsAt.toISOString().slice(0, 10) + 'T23:59:59.999Z');
+    const weekEndDayStr = recap.week.endsAt.toISOString().slice(0, 10);
 
     if (isNaN(piDate.getTime()) || piDate < weekStartDay || piDate > weekEndDay) {
       throw new BadRequestException(
         `Paid-in date (${dto.date}) must fall inside the selected Denny's week.`,
       );
+    }
+
+    // The week closes 7:00 AM on its last calendar day, so an entry dated that
+    // day is ambiguous between this week and next — require a time and reject
+    // anything after 7:00 AM.
+    if (piDate.toISOString().slice(0, 10) === weekEndDayStr) {
+      if (!dto.timeOfDay) {
+        throw new BadRequestException('Enter the time of the paid in — the week closes at 7:00 AM that day.');
+      }
+      if (dto.timeOfDay > '07:00') {
+        throw new BadRequestException('Paid in was done after 7:am so this paid in belongs to next week');
+      }
     }
 
     const amount = round2(Number(dto.amount));

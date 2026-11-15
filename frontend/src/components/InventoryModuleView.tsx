@@ -47,7 +47,16 @@ export default function InventoryModuleView({
   const [year] = useState<number>(new Date().getFullYear());
   const reasonPrompt = useReasonPrompt();
   const [showOverrides, setShowOverrides] = useState(false);
-  const [ov, setOv] = useState({ openingOverride: '', openingOverrideReason: '', netSalesOverride: '', netSalesOverrideReason: '' });
+  const [ov, setOv] = useState({
+    openingOverride: '',
+    openingOverrideReason: '',
+    netSalesOverride: '',
+    netSalesOverrideReason: '',
+    netFoodPurchasesOverride: '',
+    netFoodPurchasesOverrideReason: '',
+    netNonFoodPurchasesOverride: '',
+    netNonFoodPurchasesOverrideReason: '',
+  });
   const [lineSubLocation, setLineSubLocation] = useState<string>('');
   const [batchArea, setBatchArea] = useState<string>('');
   const [batchSub, setBatchSub] = useState<string>('');
@@ -70,7 +79,6 @@ export default function InventoryModuleView({
   const [linePackets, setLinePackets] = useState<string>('0');
 
   // Count Header editable inputs
-  const [netFoodInput, setNetFoodInput] = useState<string>('15000');
   const [monthlySalesInput, setMonthlySalesInput] = useState<string>('55000');
   const [cbFreezer, setCbFreezer] = useState<string>('');
   const [cbCooler, setCbCooler] = useState<string>('');
@@ -148,7 +156,6 @@ export default function InventoryModuleView({
       const otherStore = stores.find((s) => s.id !== selectedStoreId);
       if (otherStore && !tfToStoreId) setTfToStoreId(otherStore.id);
 
-      setNetFoodInput(String(countRes.netFoodPurchases ?? 15000));
       setMonthlySalesInput(String(countRes.monthlySales ?? 55000));
       setCbFreezer(countRes.countedByFreezer || '');
       setCbCooler(countRes.countedByCooler || '');
@@ -192,7 +199,6 @@ export default function InventoryModuleView({
       const updated = await apiFetch(`/inventory/count/${countData.id}/header`, {
         method: 'PATCH',
         body: JSON.stringify({
-          netFoodPurchases: Number(netFoodInput),
           monthlySales: Number(monthlySalesInput),
           countedByFreezer: cbFreezer,
           countedByCooler: cbCooler,
@@ -217,13 +223,30 @@ export default function InventoryModuleView({
     if (!countData) return;
     try {
       const body = clear
-        ? { openingOverride: null, netSalesOverride: null }
+        ? {
+            openingOverride: null,
+            netSalesOverride: null,
+            netFoodPurchasesOverride: null,
+            netNonFoodPurchasesOverride: null,
+          }
         : {
             ...(ov.openingOverride !== ''
               ? { openingOverride: Number(ov.openingOverride), openingOverrideReason: ov.openingOverrideReason }
               : {}),
             ...(ov.netSalesOverride !== ''
               ? { netSalesOverride: Number(ov.netSalesOverride), netSalesOverrideReason: ov.netSalesOverrideReason }
+              : {}),
+            ...(ov.netFoodPurchasesOverride !== ''
+              ? {
+                  netFoodPurchasesOverride: Number(ov.netFoodPurchasesOverride),
+                  netFoodPurchasesOverrideReason: ov.netFoodPurchasesOverrideReason,
+                }
+              : {}),
+            ...(ov.netNonFoodPurchasesOverride !== ''
+              ? {
+                  netNonFoodPurchasesOverride: Number(ov.netNonFoodPurchasesOverride),
+                  netNonFoodPurchasesOverrideReason: ov.netNonFoodPurchasesOverrideReason,
+                }
               : {}),
           };
       const updated = await apiFetch(`/inventory/count/${countData.id}/overrides`, {
@@ -584,6 +607,10 @@ export default function InventoryModuleView({
                         openingOverrideReason: countData.openingOverrideReason || '',
                         netSalesOverride: countData.netSalesOverride ?? '',
                         netSalesOverrideReason: countData.netSalesOverrideReason || '',
+                        netFoodPurchasesOverride: countData.netFoodPurchasesOverride ?? '',
+                        netFoodPurchasesOverrideReason: countData.netFoodPurchasesOverrideReason || '',
+                        netNonFoodPurchasesOverride: countData.netNonFoodPurchasesOverride ?? '',
+                        netNonFoodPurchasesOverrideReason: countData.netNonFoodPurchasesOverrideReason || '',
                       });
                       setShowOverrides(true);
                     }}
@@ -633,16 +660,16 @@ export default function InventoryModuleView({
               </div>
 
               <div className="p-3.5 rounded-xl bg-slate-800/90 border border-slate-700">
-                <div className="text-slate-400">+ Net Food Purchases</div>
-                <input
-                  type="number"
-                  step="0.01"
-                  value={netFoodInput}
-                  onChange={(e) => setNetFoodInput(e.target.value)}
-                  className="w-full mt-1 px-2 py-1 rounded bg-amber-400/20 border border-amber-400/50 text-white font-black text-sm"
-                />
+                <div className="text-slate-400 flex items-center justify-between">
+                  <span>+ Net Food Purchases {countData.netFoodPurchasesOverride != null ? '(Override)' : '(Auto)'}</span>
+                </div>
+                <div className="text-lg font-black mt-1">
+                  {fmtCurrency(countData.netFoodPurchases)}
+                </div>
                 <div className="text-[10px] text-slate-400 mt-0.5">
-                  McLane + Produce − Credits + Paid Outs
+                  {countData.netFoodPurchasesOverride != null
+                    ? `Override: ${countData.netFoodPurchasesOverrideReason} (auto ${fmtCurrency(countData.invoiceDerivedNetFood ?? 0)})`
+                    : 'Auto from McLane/Produce invoices + credits + food paid outs/ins'}
                 </div>
               </div>
 
@@ -1090,6 +1117,18 @@ export default function InventoryModuleView({
               </Field>
               <Field label="Reason">
                 <input value={ov.netSalesOverrideReason} onChange={(e) => setOv({ ...ov, netSalesOverrideReason: e.target.value })} className={inputCls} />
+              </Field>
+              <Field label="Net food purchases override ($)" hint={`Auto from invoices is ${fmtCurrency(countData.invoiceDerivedNetFood ?? 0)}`}>
+                <input type="number" step="0.01" value={ov.netFoodPurchasesOverride} onChange={(e) => setOv({ ...ov, netFoodPurchasesOverride: e.target.value })} className={inputCls} />
+              </Field>
+              <Field label="Reason">
+                <input value={ov.netFoodPurchasesOverrideReason} onChange={(e) => setOv({ ...ov, netFoodPurchasesOverrideReason: e.target.value })} className={inputCls} />
+              </Field>
+              <Field label="Net non-food purchases override ($)" hint={`Auto from invoices is ${fmtCurrency(countData.invoiceDerivedNonFood ?? 0)}`}>
+                <input type="number" step="0.01" value={ov.netNonFoodPurchasesOverride} onChange={(e) => setOv({ ...ov, netNonFoodPurchasesOverride: e.target.value })} className={inputCls} />
+              </Field>
+              <Field label="Reason">
+                <input value={ov.netNonFoodPurchasesOverrideReason} onChange={(e) => setOv({ ...ov, netNonFoodPurchasesOverrideReason: e.target.value })} className={inputCls} />
               </Field>
             </div>
             <div className="flex justify-between gap-2">

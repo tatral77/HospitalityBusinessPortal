@@ -218,15 +218,15 @@ export class MasterService {
   }
 
   // FR-1.04: Generate Denny's calendar for a given year
-  // Week runs Thursday 7:00 AM to next Thursday 7:00 AM; Week 1 of 2026 ends 01/07/2026 (or starts Jan 1 7:00 AM / +7 days)
+  // Week runs Thursday 7:00 AM to next Thursday 7:00 AM. Week 1 starts on the first
+  // Thursday on/after Jan 1 of the year (Jan 1, 2026 is itself a Thursday, so Week 1
+  // of 2026 runs 01/01/2026 to 01/08/2026).
   async generateCalendarForYear(year: number, actor?: any) {
-    // Per FR-1.04: "Week 1 of 2026 ends 01/07/2026, and each week is +7 days."
-    // Let's set Week 1 start as 7 days before Week 1 end at 07:00 AM Central (UTC-6 = 13:00 UTC)
-    const week1End =
-      year === 2026
-        ? new Date('2026-01-07T07:00:00.000-06:00')
-        : new Date(`${year}-01-07T07:00:00.000-06:00`);
-    const week1Start = new Date(week1End.getTime() - 7 * 24 * 60 * 60 * 1000);
+    const jan1 = new Date(`${year}-01-01T07:00:00.000-06:00`);
+    const dayOfWeek = jan1.getUTCDay(); // 0=Sun ... 4=Thu
+    const daysUntilThursday = (4 - dayOfWeek + 7) % 7;
+    const week1Start = new Date(jan1.getTime() + daysUntilThursday * 24 * 60 * 60 * 1000);
+    const week1End = new Date(week1Start.getTime() + 7 * 24 * 60 * 60 * 1000);
 
     const weeks = [];
     for (let w = 1; w <= 52; w++) {
@@ -235,8 +235,10 @@ export class MasterService {
       const periodNo = Math.min(13, Math.ceil(w / 4));
       const midPoint = new Date(startsAt.getTime() + 3.5 * 24 * 60 * 60 * 1000);
       const month = midPoint.getUTCMonth() + 1;
-      const startStr = startsAt.toISOString().slice(0, 10);
-      const endStr = endsAt.toISOString().slice(0, 10);
+      const toMMDDYYYY = (d: Date) =>
+        `${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}-${d.getUTCFullYear()}`;
+      const startStr = toMMDDYYYY(startsAt);
+      const endStr = toMMDDYYYY(endsAt);
       const label = `W${String(w).padStart(2, '0')} (${startStr} 07:00 to ${endStr} 07:00)`;
 
       const upserted = await this.prisma.dennysWeek.upsert({

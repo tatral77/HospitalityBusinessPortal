@@ -562,6 +562,13 @@ model InventoryCount {
   openingOverrideReason  String?
   netSalesOverride       Float?
   netSalesOverrideReason String?
+  // Net Food/Non-Food Purchases are auto-derived from posted invoices and food/non-food
+  // paid outs/ins every recalculation; these replace that derived figure only when set,
+  // same pattern as openingOverride/netSalesOverride above.
+  netFoodPurchasesOverride          Float?
+  netFoodPurchasesOverrideReason    String?
+  netNonFoodPurchasesOverride       Float?
+  netNonFoodPurchasesOverrideReason String?
   closedById             String?
   closedAt               DateTime?
   reopenReason           String?

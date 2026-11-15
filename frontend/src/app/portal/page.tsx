@@ -168,11 +168,11 @@ export default function PortalPage() {
   // Tab 2: Weekly Recap state
   const [recap, setRecap] = useState<any>(null);
   const [recapInputs, setRecapInputs] = useState({
-    netSale: '0',
-    laborSystem: '0',
-    mclaneTotal: '0',
-    mclaneFood: '0',
-    produce: '0',
+    netSale: '',
+    laborSystem: '',
+    mclaneTotal: '',
+    mclaneFood: '',
+    produce: '',
     notes: '',
   });
   const [reopenReason, setReopenReason] = useState('');
@@ -180,6 +180,8 @@ export default function PortalPage() {
 
   // Paid-Out Form
   const [poDate, setPoDate] = useState('');
+  // Only entered/required when poDate falls on the week's closing day (see weekEndDayStr).
+  const [poTimeOfDay, setPoTimeOfDay] = useState('');
   const [poAmount, setPoAmount] = useState('');
   const [poNatureId, setPoNatureId] = useState('');
   const [poDesc, setPoDesc] = useState('');
@@ -199,6 +201,8 @@ export default function PortalPage() {
 
   // Paid-In Form
   const [piDate, setPiDate] = useState('');
+  // Only entered/required when piDate falls on the week's closing day (see weekEndDayStr).
+  const [piTimeOfDay, setPiTimeOfDay] = useState('');
   const [piAmount, setPiAmount] = useState('');
   const [piNatureId, setPiNatureId] = useState('');
   const [piDesc, setPiDesc] = useState('');
@@ -416,11 +420,11 @@ export default function PortalPage() {
       const data = await apiFetch(`/recaps/store/${storeId}/week/${weekId}`);
       setRecap(data);
       setRecapInputs({
-        netSale: String(data.netSale ?? 0),
-        laborSystem: String(data.laborSystem ?? 0),
-        mclaneTotal: String(data.mclaneTotal ?? 0),
-        mclaneFood: String(data.mclaneFood ?? 0),
-        produce: String(data.produce ?? 0),
+        netSale: data.netSale ? String(data.netSale) : '',
+        laborSystem: data.laborSystem ? String(data.laborSystem) : '',
+        mclaneTotal: data.mclaneTotal ? String(data.mclaneTotal) : '',
+        mclaneFood: data.mclaneFood ? String(data.mclaneFood) : '',
+        produce: data.produce ? String(data.produce) : '',
         notes: data.notes || '',
       });
       if (data.week?.startsAt) {
@@ -499,6 +503,16 @@ export default function PortalPage() {
 
   async function handleAddPaidOut(e: React.FormEvent) {
     e.preventDefault();
+    if (poDate === weekEndDayStr) {
+      if (!poTimeOfDay) {
+        showMessage('err', 'Enter the time of the paid out — the week closes at 7:00 AM that day.');
+        return;
+      }
+      if (poTimeOfDay > WEEK_CLOSE_TIME) {
+        showMessage('err', 'Paid out was done after 7:am so this paidout belongs to next week');
+        return;
+      }
+    }
     const beforeIds = new Set((recap?.paidOuts || []).map((p: any) => p.id));
     try {
       const updated = await apiFetch(
@@ -507,6 +521,7 @@ export default function PortalPage() {
           method: 'POST',
           body: JSON.stringify({
             date: poDate,
+            timeOfDay: poDate === weekEndDayStr ? poTimeOfDay : undefined,
             amount: Number(poAmount),
             natureId: poNatureId,
             description: poDesc,
@@ -531,6 +546,7 @@ export default function PortalPage() {
       setPoReceipt('');
       setPoReceiptFile(null);
       setPoScan(null);
+      setPoTimeOfDay('');
       showMessage(
         'ok',
         `Paid Out logged and routed through approval rules${created && poReceiptFile ? ' (receipt attached)' : ''}.`,
@@ -596,6 +612,16 @@ export default function PortalPage() {
 
   async function handleAddPaidIn(e: React.FormEvent) {
     e.preventDefault();
+    if (piDate === weekEndDayStr) {
+      if (!piTimeOfDay) {
+        showMessage('err', 'Enter the time of the paid in — the week closes at 7:00 AM that day.');
+        return;
+      }
+      if (piTimeOfDay > WEEK_CLOSE_TIME) {
+        showMessage('err', 'Paid in was done after 7:am so this paid in belongs to next week');
+        return;
+      }
+    }
     try {
       const updated = await apiFetch(
         `/recaps/store/${selectedStoreId}/week/${selectedWeekId}/paid-ins`,
@@ -603,6 +629,7 @@ export default function PortalPage() {
           method: 'POST',
           body: JSON.stringify({
             date: piDate,
+            timeOfDay: piDate === weekEndDayStr ? piTimeOfDay : undefined,
             amount: Number(piAmount),
             natureId: piNatureId,
             description: piDesc,
@@ -614,6 +641,7 @@ export default function PortalPage() {
       setPiAmount('');
       setPiDesc('');
       setPiNotes('');
+      setPiTimeOfDay('');
       showMessage('ok', 'Paid In logged and food cost credits updated.');
     } catch (err: any) {
       showMessage('err', err.message);
@@ -1006,6 +1034,14 @@ export default function PortalPage() {
   const filteredPaidOuts = (recap?.paidOuts || []).filter((p: any) =>
     poFilterType === 'ALL' ? true : p.entryType === poFilterType,
   );
+
+  // The Denny's week runs Thursday 7:00 AM to the next Thursday 7:00 AM, so the
+  // closing calendar day (weekEndDay) is a "plus one" day shared with next week —
+  // paid out/in entries dated that day need a time to tell which week they belong to.
+  const selectedWeek = weeks.find((w: any) => w.id === selectedWeekId);
+  const weekStartDayStr = selectedWeek ? String(selectedWeek.startsAt).slice(0, 10) : undefined;
+  const weekEndDayStr = selectedWeek ? String(selectedWeek.endsAt).slice(0, 10) : undefined;
+  const WEEK_CLOSE_TIME = '07:00';
 
   return (
     <div className="min-h-screen flex flex-col bg-slate-100 text-slate-900">
@@ -1485,16 +1521,22 @@ export default function PortalPage() {
                     <label className="block text-xs font-bold text-slate-700 mb-1">
                       {lang === 'ES' ? 'Venta Neta Semanal ($)' : 'Net Sale ($)'}
                     </label>
-                    <input
-                      type="number"
-                      step="0.01"
-                      disabled={recap.status === 'LOCKED'}
-                      value={recapInputs.netSale}
-                      onChange={(e) =>
-                        setRecapInputs({ ...recapInputs, netSale: e.target.value })
-                      }
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-amber-50 border-2 border-amber-300 focus:border-amber-500 font-bold text-base text-slate-900"
-                    />
+                    <div className="relative">
+                      <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 font-bold text-base text-slate-500">
+                        $
+                      </span>
+                      <input
+                        type="number"
+                        step="0.01"
+                        disabled={recap.status === 'LOCKED'}
+                        placeholder="0.00"
+                        value={recapInputs.netSale}
+                        onChange={(e) =>
+                          setRecapInputs({ ...recapInputs, netSale: e.target.value })
+                        }
+                        className="w-full pl-7 pr-3.5 py-2.5 rounded-xl bg-amber-50 border-2 border-amber-300 focus:border-amber-500 font-bold text-base text-slate-900"
+                      />
+                    </div>
                     <span className="text-[11px] text-slate-500">
                       Adjusted Net Sales from DSR for the Thursday 7am–Thursday 7am week.
                     </span>
@@ -1506,16 +1548,22 @@ export default function PortalPage() {
                         ? 'Mano de Obra en Sistema ($)'
                         : 'Weekly Labor $ (In System)'}
                     </label>
-                    <input
-                      type="number"
-                      step="0.01"
-                      disabled={recap.status === 'LOCKED'}
-                      value={recapInputs.laborSystem}
-                      onChange={(e) =>
-                        setRecapInputs({ ...recapInputs, laborSystem: e.target.value })
-                      }
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-amber-50 border-2 border-amber-300 focus:border-amber-500 font-bold text-base text-slate-900"
-                    />
+                    <div className="relative">
+                      <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 font-bold text-base text-slate-500">
+                        $
+                      </span>
+                      <input
+                        type="number"
+                        step="0.01"
+                        disabled={recap.status === 'LOCKED'}
+                        placeholder="0.00"
+                        value={recapInputs.laborSystem}
+                        onChange={(e) =>
+                          setRecapInputs({ ...recapInputs, laborSystem: e.target.value })
+                        }
+                        className="w-full pl-7 pr-3.5 py-2.5 rounded-xl bg-amber-50 border-2 border-amber-300 focus:border-amber-500 font-bold text-base text-slate-900"
+                      />
+                    </div>
                     <span className="text-[11px] text-slate-500">
                       System payroll labor before adding Cash Paid Labor paid outs.
                     </span>
@@ -1526,31 +1574,43 @@ export default function PortalPage() {
                       <label className="block text-xs font-bold text-slate-700 mb-1">
                         McLane Total Order ($)
                       </label>
-                      <input
-                        type="number"
-                        step="0.01"
-                        disabled={recap.status === 'LOCKED'}
-                        value={recapInputs.mclaneTotal}
-                        onChange={(e) =>
-                          setRecapInputs({ ...recapInputs, mclaneTotal: e.target.value })
-                        }
-                        className="w-full px-3 py-2.5 rounded-xl bg-amber-50 border-2 border-amber-300 focus:border-amber-500 font-bold text-sm text-slate-900"
-                      />
+                      <div className="relative">
+                        <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 font-bold text-sm text-slate-500">
+                          $
+                        </span>
+                        <input
+                          type="number"
+                          step="0.01"
+                          disabled={recap.status === 'LOCKED'}
+                          placeholder="0.00"
+                          value={recapInputs.mclaneTotal}
+                          onChange={(e) =>
+                            setRecapInputs({ ...recapInputs, mclaneTotal: e.target.value })
+                          }
+                          className="w-full pl-6 pr-3 py-2.5 rounded-xl bg-amber-50 border-2 border-amber-300 focus:border-amber-500 font-bold text-sm text-slate-900"
+                        />
+                      </div>
                     </div>
                     <div>
                       <label className="block text-xs font-bold text-slate-700 mb-1">
                         McLane Food ($)
                       </label>
-                      <input
-                        type="number"
-                        step="0.01"
-                        disabled={recap.status === 'LOCKED'}
-                        value={recapInputs.mclaneFood}
-                        onChange={(e) =>
-                          setRecapInputs({ ...recapInputs, mclaneFood: e.target.value })
-                        }
-                        className="w-full px-3 py-2.5 rounded-xl bg-amber-50 border-2 border-amber-300 focus:border-amber-500 font-bold text-sm text-slate-900"
-                      />
+                      <div className="relative">
+                        <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 font-bold text-sm text-slate-500">
+                          $
+                        </span>
+                        <input
+                          type="number"
+                          step="0.01"
+                          disabled={recap.status === 'LOCKED'}
+                          placeholder="0.00"
+                          value={recapInputs.mclaneFood}
+                          onChange={(e) =>
+                            setRecapInputs({ ...recapInputs, mclaneFood: e.target.value })
+                          }
+                          className="w-full pl-6 pr-3 py-2.5 rounded-xl bg-amber-50 border-2 border-amber-300 focus:border-amber-500 font-bold text-sm text-slate-900"
+                        />
+                      </div>
                     </div>
                   </div>
 
@@ -1558,16 +1618,22 @@ export default function PortalPage() {
                     <label className="block text-xs font-bold text-slate-700 mb-1">
                       {lang === 'ES' ? 'Orden de Produce ($)' : 'Produce Order ($)'}
                     </label>
-                    <input
-                      type="number"
-                      step="0.01"
-                      disabled={recap.status === 'LOCKED'}
-                      value={recapInputs.produce}
-                      onChange={(e) =>
-                        setRecapInputs({ ...recapInputs, produce: e.target.value })
-                      }
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-amber-50 border-2 border-amber-300 focus:border-amber-500 font-bold text-base text-slate-900"
-                    />
+                    <div className="relative">
+                      <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 font-bold text-base text-slate-500">
+                        $
+                      </span>
+                      <input
+                        type="number"
+                        step="0.01"
+                        disabled={recap.status === 'LOCKED'}
+                        placeholder="0.00"
+                        value={recapInputs.produce}
+                        onChange={(e) =>
+                          setRecapInputs({ ...recapInputs, produce: e.target.value })
+                        }
+                        className="w-full pl-7 pr-3.5 py-2.5 rounded-xl bg-amber-50 border-2 border-amber-300 focus:border-amber-500 font-bold text-base text-slate-900"
+                      />
+                    </div>
                     <span className="text-[11px] text-slate-500">
                       Brothers Produce &amp; local produce invoices for the week.
                     </span>
@@ -1723,7 +1789,8 @@ export default function PortalPage() {
                   </h3>
                   <p className="text-xs text-slate-500">
                     Limits: GM up to $100 · Director of Operations $100.01–$1,000 · Owner above
-                    $1,000. Dates outside the selected week are rejected.
+                    $1,000. Dates outside the selected week are rejected; the closing day needs a
+                    time since the week ends at 7:00 AM.
                   </p>
                 </div>
                 <div className="no-print flex items-center gap-2">
@@ -1760,11 +1827,30 @@ export default function PortalPage() {
                     <input
                       type="date"
                       required
+                      min={weekStartDayStr}
+                      max={weekEndDayStr}
                       value={poDate}
-                      onChange={(e) => setPoDate(e.target.value)}
+                      onChange={(e) => {
+                        setPoDate(e.target.value);
+                        if (e.target.value !== weekEndDayStr) setPoTimeOfDay('');
+                      }}
                       className="w-full px-2.5 py-1.5 rounded-lg border border-amber-300 bg-white text-xs"
                     />
                   </div>
+                  {poDate === weekEndDayStr && (
+                    <div>
+                      <label className="block text-[11px] font-bold text-amber-700 mb-1">
+                        Time of Paid Out (week closes 7:00 AM)
+                      </label>
+                      <input
+                        type="time"
+                        required
+                        value={poTimeOfDay}
+                        onChange={(e) => setPoTimeOfDay(e.target.value)}
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-amber-400 bg-white text-xs"
+                      />
+                    </div>
+                  )}
                   <div>
                     <label className="block text-[11px] font-bold text-slate-700 mb-1">
                       Amount ($)
@@ -2013,10 +2099,25 @@ export default function PortalPage() {
                     <input
                       type="date"
                       required
+                      min={weekStartDayStr}
+                      max={weekEndDayStr}
                       value={piDate}
-                      onChange={(e) => setPiDate(e.target.value)}
+                      onChange={(e) => {
+                        setPiDate(e.target.value);
+                        if (e.target.value !== weekEndDayStr) setPiTimeOfDay('');
+                      }}
                       className="px-2 py-1.5 rounded border border-amber-300 bg-white text-xs"
                     />
+                    {piDate === weekEndDayStr && (
+                      <input
+                        type="time"
+                        required
+                        title="Time of paid in — the week closes 7:00 AM that day"
+                        value={piTimeOfDay}
+                        onChange={(e) => setPiTimeOfDay(e.target.value)}
+                        className="px-2 py-1.5 rounded border border-amber-400 bg-white text-xs"
+                      />
+                    )}
                     <input
                       type="number"
                       step="0.01"

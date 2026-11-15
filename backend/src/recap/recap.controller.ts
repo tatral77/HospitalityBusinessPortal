@@ -94,6 +94,7 @@ export class RecapController {
     @Body()
     body: {
       date: string;
+      timeOfDay?: string;
       amount: number;
       natureId: string;
       description: string;
@@ -138,6 +139,7 @@ export class RecapController {
     @Body()
     body: {
       date: string;
+      timeOfDay?: string;
       amount: number;
       natureId: string;
       description: string;

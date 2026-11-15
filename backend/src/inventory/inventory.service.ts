@@ -479,7 +479,6 @@ export class InventoryService {
           month,
           openingValue,
           monthlySales: 55000.0,
-          netFoodPurchases: 15000.0,
           status: 'DRAFT',
         },
         include: {
@@ -532,6 +531,7 @@ export class InventoryService {
         effectiveSales: count.netSalesOverride ?? count.monthlySales,
         grandTotalClosing: round2(count.closingValue + count.closingNonFoodValue),
         invoiceDerivedNetFood: null,
+        invoiceDerivedNonFood: null,
       };
     }
 
@@ -591,7 +591,9 @@ export class InventoryService {
       }
     }
 
-    // Check invoices in this calendar month if netFoodPurchases isn't manually overridden
+    // Derive this month's purchases from posted invoices + food/non-food paid outs/ins;
+    // netFoodPurchasesOverride/netNonFoodPurchasesOverride (set via setOverrides, with a
+    // reason) replace this derived figure when present.
     const startOfMonth = new Date(Date.UTC(count.year, count.month - 1, 1, 0, 0, 0));
     const endOfMonth = new Date(Date.UTC(count.year, count.month, 0, 23, 59, 59, 999));
 
@@ -643,9 +645,13 @@ export class InventoryService {
     }
 
     const netFoodPurchases =
-      count.netFoodPurchases > 0 ? count.netFoodPurchases : invoiceDerivedNetFood;
+      count.netFoodPurchasesOverride !== null && count.netFoodPurchasesOverride !== undefined
+        ? count.netFoodPurchasesOverride
+        : invoiceDerivedNetFood;
     const netNonFoodPurchases =
-      count.netNonFoodPurchases > 0 ? count.netNonFoodPurchases : invoiceDerivedNonFood;
+      count.netNonFoodPurchasesOverride !== null && count.netNonFoodPurchasesOverride !== undefined
+        ? count.netNonFoodPurchasesOverride
+        : invoiceDerivedNonFood;
 
     // FR-2.12 & Section 13.3:
     // Cost of Food Used = Opening + Net Food Purchases - Closing
@@ -722,6 +728,7 @@ export class InventoryService {
       effectiveSales,
       grandTotalClosing: round2(closingFoodValue + closingNonFoodValue),
       invoiceDerivedNetFood,
+      invoiceDerivedNonFood,
     };
   }
 
@@ -805,7 +812,8 @@ export class InventoryService {
     return this.recalculateMonthlyCount(countId);
   }
 
-  /** Override the carried-over opening value and/or the month's net sales, with a reason. */
+  /** Override the carried-over opening value, the month's net sales, and/or the
+   * invoice-derived net food/non-food purchases, each with a reason. */
   async setOverrides(
     user: any,
     countId: string,
@@ -814,6 +822,10 @@ export class InventoryService {
       openingOverrideReason?: string;
       netSalesOverride?: number | null;
       netSalesOverrideReason?: string;
+      netFoodPurchasesOverride?: number | null;
+      netFoodPurchasesOverrideReason?: string;
+      netNonFoodPurchasesOverride?: number | null;
+      netNonFoodPurchasesOverrideReason?: string;
     },
   ) {
     const count = await this.prisma.inventoryCount.findUnique({ where: { id: countId } });
@@ -845,6 +857,30 @@ export class InventoryService {
         data.netSalesOverrideReason = dto.netSalesOverrideReason.trim();
       }
     }
+    if (dto.netFoodPurchasesOverride !== undefined) {
+      if (dto.netFoodPurchasesOverride === null) {
+        data.netFoodPurchasesOverride = null;
+        data.netFoodPurchasesOverrideReason = null;
+      } else {
+        const v = round2(Number(dto.netFoodPurchasesOverride));
+        if (isNaN(v)) throw new BadRequestException('Net food purchases override must be a number.');
+        if (!dto.netFoodPurchasesOverrideReason?.trim()) throw new BadRequestException('A reason is required for a net food purchases override.');
+        data.netFoodPurchasesOverride = v;
+        data.netFoodPurchasesOverrideReason = dto.netFoodPurchasesOverrideReason.trim();
+      }
+    }
+    if (dto.netNonFoodPurchasesOverride !== undefined) {
+      if (dto.netNonFoodPurchasesOverride === null) {
+        data.netNonFoodPurchasesOverride = null;
+        data.netNonFoodPurchasesOverrideReason = null;
+      } else {
+        const v = round2(Number(dto.netNonFoodPurchasesOverride));
+        if (isNaN(v)) throw new BadRequestException('Net non-food purchases override must be a number.');
+        if (!dto.netNonFoodPurchasesOverrideReason?.trim()) throw new BadRequestException('A reason is required for a net non-food purchases override.');
+        data.netNonFoodPurchasesOverride = v;
+        data.netNonFoodPurchasesOverrideReason = dto.netNonFoodPurchasesOverrideReason.trim();
+      }
+    }
     await this.prisma.inventoryCount.update({ where: { id: countId }, data });
     await this.audit.log({
       actorId: user.id,
@@ -856,6 +892,8 @@ export class InventoryService {
       oldValue: {
         openingOverride: count.openingOverride,
         netSalesOverride: count.netSalesOverride,
+        netFoodPurchasesOverride: count.netFoodPurchasesOverride,
+        netNonFoodPurchasesOverride: count.netNonFoodPurchasesOverride,
       },
       newValue: data,
     });
@@ -964,8 +1002,6 @@ export class InventoryService {
     countId: string,
     dto: {
       openingValue?: number;
-      netFoodPurchases?: number;
-      netNonFoodPurchases?: number;
       monthlySales?: number;
       countedByFreezer?: string;
       countedByCooler?: string;
@@ -1000,14 +1036,6 @@ export class InventoryService {
       data: {
         openingValue:
           dto.openingValue !== undefined ? round2(Number(dto.openingValue)) : count.openingValue,
-        netFoodPurchases:
-          dto.netFoodPurchases !== undefined
-            ? round2(Number(dto.netFoodPurchases))
-            : count.netFoodPurchases,
-        netNonFoodPurchases:
-          dto.netNonFoodPurchases !== undefined
-            ? round2(Number(dto.netNonFoodPurchases))
-            : count.netNonFoodPurchases,
         monthlySales:
           dto.monthlySales !== undefined ? round2(Number(dto.monthlySales)) : count.monthlySales,
         countedByFreezer:
