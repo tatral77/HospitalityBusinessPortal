@@ -1014,6 +1014,10 @@ async function main() {
       openingValue: 20000.0,
       closingValue: 19500.0,
       netFoodPurchases: 15000.0,
+      // Purchases are derived from posted invoices unless overridden; the acceptance
+      // scenario (SRS 7.3) states $15,000 of net food purchases, so seed it as the override.
+      netFoodPurchasesOverride: 15000.0,
+      netFoodPurchasesOverrideReason: 'SRS 7.3 acceptance scenario: $15,000 net food purchases',
       monthlySales: 55000.0,
       costOfFoodUsed: 15500.0,
       foodCostPct: 28.18,
