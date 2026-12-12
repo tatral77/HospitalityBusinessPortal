@@ -1,5 +1,6 @@
 import { Controller, Get, Module, Query, Request, UseGuards } from '@nestjs/common';
 import { AuthModule } from '../auth/auth.module';
+import { BudgetsModule } from '../budgets/budgets.module';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { ApprovalsService } from './approvals.service';
 
@@ -20,7 +21,7 @@ export class ApprovalsController {
 }
 
 @Module({
-  imports: [AuthModule],
+  imports: [AuthModule, BudgetsModule],
   controllers: [ApprovalsController],
   providers: [ApprovalsService],
 })

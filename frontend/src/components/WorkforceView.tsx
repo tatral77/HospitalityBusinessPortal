@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { CalendarDays, Copy, FileUp, History, Lock, Plus, RefreshCw, Search, Send, Unlock, UserPlus, Users } from 'lucide-react';
 import { apiFetch, can } from '@/lib/api';
+import LaborBudgetPanel from './LaborBudgetPanel';
 import {
   Card,
   EmptyRow,
@@ -546,18 +547,23 @@ function SchedulePanel({ user, storeId, weekId, showMessage }: { user: any; stor
   const published = data.schedule.status === 'PUBLISHED';
   const canEdit = can(user, 'schedule.edit') && !published;
   const shiftsBy = (empId: string, day: string) => data.shifts.filter((s: any) => s.employeeId === empId && s.date.slice(0, 10) === day);
-  const target = data.totals.targetLaborPct;
-  const projected = data.totals.projectedLaborPct;
+  const target = data.budget?.hasBudget ? data.budget.budget.laborPct : data.totals.targetLaborPct;
+  const projected = data.budget?.hasBudget ? data.budget.scheduledLaborPct : data.totals.projectedLaborPct;
 
   return (
     <div className="space-y-4">
+      <LaborBudgetPanel user={user} storeId={storeId} weekId={weekId} budget={data.budget} onChanged={load} showMessage={showMessage} />
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <StatCard label="Scheduled hours" value={data.totals.hours.toLocaleString('en-US')} hint={`${data.totals.shifts} shift(s)`} />
         <StatCard label="Scheduled labor" value={fmtMoney(data.totals.laborCost)} />
         <StatCard
           label="Projected labor %"
           value={projected === null ? '—' : fmtPct(projected)}
-          hint={projected === null ? 'Enter net sale on the weekly recap to compare' : `Target ${fmtPct(target)}`}
+          hint={
+            projected === null
+              ? 'Enter net sale on the weekly recap to compare'
+              : `${data.budget?.hasBudget ? 'Of projected sales · budget' : 'Target'} ${fmtPct(target)}`
+          }
           tone={projected !== null && projected > target ? 'bad' : 'default'}
         />
         <StatCard label="Overtime risk (>40h)" value={data.overtime.length} tone={data.overtime.length ? 'warn' : 'default'} hint={data.overtime.map((o: any) => `${o.name} ${o.hours}h`).join(', ') || undefined} />

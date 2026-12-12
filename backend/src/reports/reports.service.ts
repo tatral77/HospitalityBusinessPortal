@@ -12,6 +12,7 @@ export const REPORT_CATALOG = [
   { key: 'food-cost', title: 'Monthly Food Cost', params: ['year', 'month'] },
   { key: 'ap-aging', title: 'Accounts Payable Aging', params: ['storeId', 'asOf'] },
   { key: 'scheduled-labor', title: 'Scheduled Labor vs Sales', params: ['weekId'] },
+  { key: 'budget-vs-actual', title: 'Labor & Food Budget vs Actual', params: ['fromWeekId', 'toWeekId', 'storeId'] },
   { key: 'item-purchases', title: 'Item Purchases (Qty & Price)', params: ['from', 'to', 'storeId', 'groupBy', 'category'] },
 ];
 
@@ -64,6 +65,8 @@ export class ReportsService {
         return this.scheduledLabor(user, q.weekId);
       case 'item-purchases':
         return this.itemPurchases(user, q);
+      case 'budget-vs-actual':
+        return this.budgetVsActual(user, q);
       default:
         throw new NotFoundException(`Unknown report "${key}".`);
     }
@@ -515,6 +518,98 @@ export class ReportsService {
       columns,
       rows,
       totals: { qty: sum('qty'), amount: sum('amount') },
+    };
+  }
+
+  /** Projected sales and labor / food budgets against scheduled and actual results, per store and week. */
+  private async budgetVsActual(user: any, q: Record<string, string>): Promise<ReportResult> {
+    if (!q.fromWeekId) throw new BadRequestException('Choose a week range.');
+    const [a, b] = await Promise.all([
+      this.prisma.dennysWeek.findUnique({ where: { id: q.fromWeekId } }),
+      this.prisma.dennysWeek.findUnique({ where: { id: q.toWeekId || q.fromWeekId } }),
+    ]);
+    if (!a || !b) throw new NotFoundException('Week not found.');
+    const [from, to] = a.startsAt <= b.startsAt ? [a, b] : [b, a];
+    const stores = await this.visibleStores(user, q.storeId);
+    const storeIds = stores.map((s) => s.id);
+    const weeks = await this.prisma.dennysWeek.findMany({
+      where: { startsAt: { gte: from.startsAt, lte: to.startsAt } },
+      orderBy: { startsAt: 'asc' },
+    });
+    const weekIds = weeks.map((w) => w.id);
+    const [budgets, recaps, shifts] = await Promise.all([
+      this.prisma.weeklyBudget.findMany({ where: { storeId: { in: storeIds }, weekId: { in: weekIds } } }),
+      this.prisma.weeklyRecap.findMany({
+        where: { storeId: { in: storeIds }, weekId: { in: weekIds } },
+        include: { paidOuts: { include: { nature: true } }, paidIns: { include: { nature: true } }, cashDeposits: true },
+      }),
+      this.prisma.scheduleShift.groupBy({
+        by: ['storeId', 'weekId'],
+        where: { storeId: { in: storeIds }, weekId: { in: weekIds } },
+        _sum: { laborCost: true },
+      }),
+    ]);
+    const rows = [];
+    for (const w of weeks) {
+      for (const st of stores) {
+        const bud = budgets.find((x) => x.storeId === st.id && x.weekId === w.id);
+        const rec = recaps.find((x) => x.storeId === st.id && x.weekId === w.id);
+        const c: any = rec ? this.recap.computeRecapMetrics(rec).computed : null;
+        const scheduled = round2(shifts.find((x) => x.storeId === st.id && x.weekId === w.id)?._sum.laborCost || 0);
+        if (!bud && !c?.netSale && !scheduled) continue;
+        rows.push({
+          week: w.label.slice(0, 3),
+          store: storeLabel(st),
+          projectedSales: bud?.projectedSales ?? null,
+          actualSales: c?.netSale ?? null,
+          salesVariance: bud && c?.netSale ? round2(c.netSale - bud.projectedSales) : null,
+          laborBudget: bud?.laborBudget ?? null,
+          scheduledLabor: scheduled,
+          actualLabor: c?.totalLabor ?? null,
+          laborVariance: bud && c?.totalLabor ? round2(c.totalLabor - bud.laborBudget) : null,
+          laborPctBudget: bud?.laborPct ?? null,
+          laborPctActual: c?.netSale ? c.laborPct : null,
+          foodBudget: bud?.foodBudget ?? null,
+          actualFood: c?.totalFoodCost ?? null,
+          foodVariance: bud && c?.totalFoodCost ? round2(c.totalFoodCost - bud.foodBudget) : null,
+          foodPctBudget: bud?.foodPct ?? null,
+          foodPctActual: c?.netSale ? c.foodPct : null,
+        });
+      }
+    }
+    const sum = (k: string) => round2(rows.reduce((t, r: any) => t + (r[k] || 0), 0));
+    return {
+      key: 'budget-vs-actual',
+      title: 'Labor & Food Budget vs Actual',
+      subtitle: `${from.label.slice(0, 3)} to ${to.label.slice(0, 3)} · ${stores.length === 1 ? storeLabel(stores[0]) : 'All visible stores'}`,
+      columns: [
+        { key: 'week', label: 'Week' },
+        { key: 'store', label: 'Store' },
+        { key: 'projectedSales', label: 'Projected Sales', type: 'money' },
+        { key: 'actualSales', label: 'Actual Sales', type: 'money' },
+        { key: 'salesVariance', label: 'Sales Var.', type: 'money' },
+        { key: 'laborBudget', label: 'Labor Budget', type: 'money' },
+        { key: 'scheduledLabor', label: 'Scheduled Labor', type: 'money' },
+        { key: 'actualLabor', label: 'Actual Labor', type: 'money' },
+        { key: 'laborVariance', label: 'Labor Var.', type: 'money' },
+        { key: 'laborPctBudget', label: 'Labor % Budget', type: 'pct' },
+        { key: 'laborPctActual', label: 'Labor % Actual', type: 'pct' },
+        { key: 'foodBudget', label: 'Food Budget', type: 'money' },
+        { key: 'actualFood', label: 'Actual Food Cost', type: 'money' },
+        { key: 'foodVariance', label: 'Food Var.', type: 'money' },
+        { key: 'foodPctBudget', label: 'Food % Budget', type: 'pct' },
+        { key: 'foodPctActual', label: 'Food % Actual', type: 'pct' },
+      ],
+      rows,
+      totals: {
+        projectedSales: sum('projectedSales'),
+        actualSales: sum('actualSales'),
+        laborBudget: sum('laborBudget'),
+        scheduledLabor: sum('scheduledLabor'),
+        actualLabor: sum('actualLabor'),
+        foodBudget: sum('foodBudget'),
+        actualFood: sum('actualFood'),
+      },
     };
   }
 }

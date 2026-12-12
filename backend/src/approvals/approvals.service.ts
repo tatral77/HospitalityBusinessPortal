@@ -3,6 +3,7 @@ import { ApprovalLevel, Role } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuthService } from '../auth/auth.service';
 import { RbacService } from '../rbac/rbac.service';
+import { BudgetsService } from '../budgets/budgets.service';
 
 const RANK: Record<Role, number> = {
   OWNER: 5,
@@ -25,6 +26,7 @@ export class ApprovalsService {
     private readonly prisma: PrismaService,
     private readonly auth: AuthService,
     private readonly rbac: RbacService,
+    private readonly budgets: BudgetsService,
   ) {}
 
   private async effectiveRole(user: any): Promise<Role> {
@@ -98,6 +100,8 @@ export class ApprovalsService {
         : [],
     ]);
 
+    const laborRequests = await this.budgets.pendingFor(user, storeFilter);
+
     const items = [
       ...paidOuts.map((p) => ({
         kind: 'PAID_OUT',
@@ -139,6 +143,21 @@ export class ApprovalsService {
         selfRequested: false,
         createdAt: i.createdAt,
       })),
+      // Schedules over their labor budget waiting for the Owner / Director.
+      ...laborRequests.map((r) => ({
+        kind: 'LABOR_BUDGET',
+        id: r.id,
+        storeId: r.storeId,
+        store: r.store,
+        amount: r.overage,
+        title: `Labor over budget: ${r.week.label.slice(0, 3)} schedule`,
+        detail: `Scheduled $${r.scheduledLabor.toFixed(2)} vs budget $${r.laborBudget.toFixed(2)} · ${r.reason}`,
+        requestedBy: { id: r.requestedById, name: r.requestedByName, primaryRole: '' },
+        level: 'BUDGET',
+        selfRequested: r.requestedById === user.id,
+        createdAt: r.createdAt,
+        weekId: r.weekId,
+      })),
     ];
 
     return {
@@ -148,6 +167,7 @@ export class ApprovalsService {
         paidOuts: paidOuts.length,
         expenses: expenses.length,
         invoices: invoices.length,
+        laborBudget: laborRequests.length,
         total: items.length,
         totalAmount: Math.round(items.reduce((a, i) => a + (i.amount || 0), 0) * 100) / 100,
       },

@@ -21,6 +21,7 @@ import { WorkforceModule } from './workforce/workforce.module';
 import { ApprovalsModule } from './approvals/approvals.module';
 import { HealthModule } from './health/health.controller';
 import { ReceiptsModule } from './receipts/receipts.module';
+import { BudgetsModule } from './budgets/budgets.module';
 
 @Module({
   imports: [
@@ -38,6 +39,7 @@ import { ReceiptsModule } from './receipts/receipts.module';
     WorkforceModule,
     ApprovalsModule,
     ReceiptsModule,
+    BudgetsModule,
     MasterModule,
     RecapModule,
     ExpensesModule,

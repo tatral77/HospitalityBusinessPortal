@@ -64,9 +64,9 @@ model Entity {
 }
 
 model Store {
-  id                 String              @id @default(uuid())
-  storeNo            String              @unique
-  dennysRestaurantNo String              @unique
+  id                 String                @id @default(uuid())
+  storeNo            String                @unique
+  dennysRestaurantNo String                @unique
   name               String
   city               String
   state              String
@@ -77,14 +77,14 @@ model Store {
   gmName             String?
   secondaryContact   String?
   entityId           String
-  entity             Entity              @relation(fields: [entityId], references: [id])
+  entity             Entity                @relation(fields: [entityId], references: [id])
   openedOn           DateTime?
-  targetLaborPct     Float               @default(28.0)
-  targetFoodPct      Float               @default(27.0)
+  targetLaborPct     Float                 @default(28.0)
+  targetFoodPct      Float                 @default(27.0)
   notes              String?
-  status             String              @default("ACTIVE")
-  createdAt          DateTime            @default(now())
-  updatedAt          DateTime            @updatedAt
+  status             String                @default("ACTIVE")
+  createdAt          DateTime              @default(now())
+  updatedAt          DateTime              @updatedAt
   userRoles          UserStoreRole[]
   weeklyRecaps       WeeklyRecap[]
   paidOuts           PaidOut[]
@@ -95,8 +95,8 @@ model Store {
   vendorInvoices     VendorInvoice[]
   inventoryCounts    InventoryCount[]
   wasteLogs          WasteLog[]
-  transfersOut       StoreTransfer[]     @relation("TransfersOut")
-  transfersIn        StoreTransfer[]     @relation("TransfersIn")
+  transfersOut       StoreTransfer[]       @relation("TransfersOut")
+  transfersIn        StoreTransfer[]       @relation("TransfersIn")
   employees          Employee[]
   employeeJobs       EmployeeJob[]
   payPeriods         PayPeriod[]
@@ -122,6 +122,8 @@ model Store {
   hours              StoreHours[]
   vendorAccounts     VendorAccount[]
   scheduleWeeks      ScheduleWeek[]
+  weeklyBudgets      WeeklyBudget[]
+  laborApprovals     LaborBudgetApproval[]
 }
 
 model User {
@@ -192,19 +194,21 @@ model SignupRequest {
 }
 
 model DennysWeek {
-  id           String          @id @default(uuid())
-  year         Int
-  weekNo       Int
-  startsAt     DateTime // Thursday 7:00 AM Central
-  endsAt       DateTime // Next Thursday 7:00 AM Central
-  periodNo     Int
-  month        Int // 1..12 mapped calendar month
-  label        String
-  weeklyRecaps WeeklyRecap[]
-  paidOuts     PaidOut[]
-  paidIns      PaidIn[]
-  cashDeposits CashDeposit[]
-  invoices     VendorInvoice[]
+  id             String                @id @default(uuid())
+  year           Int
+  weekNo         Int
+  startsAt       DateTime // Thursday 7:00 AM Central
+  endsAt         DateTime // Next Thursday 7:00 AM Central
+  periodNo       Int
+  month          Int // 1..12 mapped calendar month
+  label          String
+  weeklyRecaps   WeeklyRecap[]
+  paidOuts       PaidOut[]
+  paidIns        PaidIn[]
+  cashDeposits   CashDeposit[]
+  invoices       VendorInvoice[]
+  budgets        WeeklyBudget[]
+  laborApprovals LaborBudgetApproval[]
 
   @@unique([year, weekNo])
 }
@@ -539,29 +543,29 @@ model VendorInvoiceLine {
 }
 
 model InventoryCount {
-  id                     String               @id @default(uuid())
-  storeId                String
-  store                  Store                @relation(fields: [storeId], references: [id], onDelete: Cascade)
-  year                   Int
-  month                  Int // 1..12
-  openingValue           Float                @default(0) // Carried from prior month closing & locked (FR-2.11)
-  closingValue           Float                @default(0)
-  closingNonFoodValue    Float                @default(0)
-  netFoodPurchases       Float                @default(0)
-  netNonFoodPurchases    Float                @default(0)
-  monthlySales           Float                @default(55000)
-  costOfFoodUsed         Float                @default(0)
-  foodCostPct            Float                @default(0)
-  nonFoodPct             Float                @default(0)
-  countedByFreezer       String?
-  countedByCooler        String?
-  countedByDry           String?
-  countedByProduce       String?
-  warnings               Json?
-  openingOverride        Float?
-  openingOverrideReason  String?
-  netSalesOverride       Float?
-  netSalesOverrideReason String?
+  id                                String               @id @default(uuid())
+  storeId                           String
+  store                             Store                @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  year                              Int
+  month                             Int // 1..12
+  openingValue                      Float                @default(0) // Carried from prior month closing & locked (FR-2.11)
+  closingValue                      Float                @default(0)
+  closingNonFoodValue               Float                @default(0)
+  netFoodPurchases                  Float                @default(0)
+  netNonFoodPurchases               Float                @default(0)
+  monthlySales                      Float                @default(55000)
+  costOfFoodUsed                    Float                @default(0)
+  foodCostPct                       Float                @default(0)
+  nonFoodPct                        Float                @default(0)
+  countedByFreezer                  String?
+  countedByCooler                   String?
+  countedByDry                      String?
+  countedByProduce                  String?
+  warnings                          Json?
+  openingOverride                   Float?
+  openingOverrideReason             String?
+  netSalesOverride                  Float?
+  netSalesOverrideReason            String?
   // Net Food/Non-Food Purchases are auto-derived from posted invoices and food/non-food
   // paid outs/ins every recalculation; these replace that derived figure only when set,
   // same pattern as openingOverride/netSalesOverride above.
@@ -569,13 +573,13 @@ model InventoryCount {
   netFoodPurchasesOverrideReason    String?
   netNonFoodPurchasesOverride       Float?
   netNonFoodPurchasesOverrideReason String?
-  closedById             String?
-  closedAt               DateTime?
-  reopenReason           String?
-  status                 String               @default("DRAFT") // DRAFT, SUBMITTED, LOCKED
-  createdAt              DateTime             @default(now())
-  updatedAt              DateTime             @updatedAt
-  lines                  InventoryCountLine[]
+  closedById                        String?
+  closedAt                          DateTime?
+  reopenReason                      String?
+  status                            String               @default("DRAFT") // DRAFT, SUBMITTED, LOCKED
+  createdAt                         DateTime             @default(now())
+  updatedAt                         DateTime             @updatedAt
+  lines                             InventoryCountLine[]
 
   @@unique([storeId, year, month])
 }
@@ -1488,4 +1492,53 @@ model ScheduleWeek {
   updatedAt     DateTime  @updatedAt
 
   @@unique([storeId, weekId])
+}
+
+// ============================================================================
+// LABOR & FOOD COST BUDGETS (set by Owner / Director of Operations)
+// ============================================================================
+
+/// Projected sales and the labor / food cost budgets for one store's Denny's week.
+model WeeklyBudget {
+  id             String     @id @default(uuid())
+  storeId        String
+  store          Store      @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  weekId         String
+  week           DennysWeek @relation(fields: [weekId], references: [id], onDelete: Cascade)
+  projectedSales Float
+  laborPct       Float
+  laborBudget    Float // projectedSales x laborPct
+  foodPct        Float
+  foodBudget     Float // projectedSales x foodPct
+  notes          String?
+  setById        String?
+  setByName      String?
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+
+  @@unique([storeId, weekId])
+}
+
+/// A GM's request to schedule more labor than the week's budget allows.
+model LaborBudgetApproval {
+  id              String     @id @default(uuid())
+  storeId         String
+  store           Store      @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  weekId          String
+  week            DennysWeek @relation(fields: [weekId], references: [id], onDelete: Cascade)
+  requestedById   String
+  requestedByName String
+  scheduledLabor  Float // scheduled labor $ when requested
+  laborBudget     Float // budget $ when requested
+  overage         Float
+  reason          String
+  status          String     @default("PENDING") // PENDING, APPROVED, REJECTED, CANCELLED
+  approvedLimit   Float? // labor $ allowed by the approval
+  decidedById     String?
+  decidedByName   String?
+  decidedAt       DateTime?
+  decisionComment String?
+  createdAt       DateTime   @default(now())
+
+  @@index([storeId, weekId])
 }

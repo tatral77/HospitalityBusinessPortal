@@ -10,6 +10,7 @@ import { AuditService } from '../audit/audit.service';
 import { AuthService } from '../auth/auth.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { readCsv } from '../invoices/invoice-parser';
+import { BudgetsService } from '../budgets/budgets.service';
 
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 export const SHIFT_TYPES = ['AM_6_TO_6', 'PM_6_TO_6', 'CUSTOM'];
@@ -46,6 +47,7 @@ export class SchedulingService {
     private readonly audit: AuditService,
     private readonly auth: AuthService,
     private readonly notifications: NotificationsService,
+    private readonly budgets: BudgetsService,
   ) {}
 
   private async weekOrThrow(weekId: string) {
@@ -114,8 +116,11 @@ export class SchedulingService {
       .filter(([, v]) => v.hours > 40)
       .map(([employeeId, v]) => ({ employeeId, name: employees.find((e) => e.id === employeeId)?.name, hours: v.hours }));
     const netSale = recap?.netSale || 0;
+    // The week's labor budget set by the Owner / Director (projected sales x labor %), if any.
+    const budget = await this.budgets.laborStatus(storeId, weekId, totals.laborCost);
 
     return {
+      budget,
       store,
       week,
       schedule: sw,
@@ -294,6 +299,15 @@ export class SchedulingService {
     if (sw.status === 'PUBLISHED') throw new BadRequestException('This schedule is already published.');
     const count = await this.prisma.scheduleShift.count({ where: { storeId, weekId } });
     if (count === 0) throw new BadRequestException('Add at least one shift before publishing.');
+    const budget = await this.budgets.laborStatus(storeId, weekId);
+    if (budget.needsApproval) {
+      throw new BadRequestException(
+        `Scheduled labor $${budget.scheduledLabor.toFixed(2)} is over the ${budget.approvedLimit ? 'approved' : 'budgeted'} $${(budget.allowedLabor as number).toFixed(2)}. ` +
+          (budget.pendingApproval
+            ? 'Your approval request is waiting for the Owner or Director of Operations.'
+            : 'Request approval from the Owner or Director of Operations, or reduce the schedule.'),
+      );
+    }
     await this.prisma.scheduleWeek.update({
       where: { id: sw.id },
       data: { status: 'PUBLISHED', publishedAt: new Date(), publishedById: user.id, notes: notes?.trim() || sw.notes },

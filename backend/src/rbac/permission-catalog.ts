@@ -72,6 +72,10 @@ export const PERMISSIONS: PermissionDef[] = [
   { key: 'schedule.edit', module: 'Employees & Scheduling', label: 'Build and edit schedules', roles: STORE_OPS },
   { key: 'schedule.publish', module: 'Employees & Scheduling', label: 'Publish / unpublish schedules', roles: MANAGERS },
 
+  // Labor & food cost budgets
+  { key: 'budget.manage', module: 'Labor & Food Cost', label: 'Set weekly projected sales, labor and food cost budgets', roles: LEADERSHIP },
+  { key: 'budget.approve', module: 'Labor & Food Cost', label: 'Approve schedules that go over the labor budget', roles: LEADERSHIP },
+
   // Administration
   { key: 'user.manage', module: 'Administration', label: 'Manage users and store assignments', roles: LEADERSHIP },
   { key: 'role.manage', module: 'Administration', label: 'Manage roles and permissions', roles: [Role.OWNER] },

@@ -12,6 +12,7 @@ const DESCRIPTIONS: Record<string, string> = {
   'food-cost': 'Monthly inventory food cost by store versus target, with overrides flagged.',
   'ap-aging': 'Posted, unpaid vendor invoices by days past due.',
   'scheduled-labor': 'Scheduled hours and labor dollars against net sales for a week.',
+  'budget-vs-actual': 'Projected sales, labor and food cost budgets against scheduled labor and actual results, by store and week.',
   'item-purchases': 'Quantity and spend for every item bought on posted invoices, with average, low, high and last price — by week, month or year.',
 };
 
@@ -51,6 +52,8 @@ export default function ReportsView({
     to: now.toISOString().slice(0, 10),
     asOf: now.toISOString().slice(0, 10),
     groupBy: 'month',
+    fromWeekId: selectedWeekId,
+    toWeekId: selectedWeekId,
     category: '',
   });
   const [result, setResult] = useState<any>(null);
@@ -160,6 +163,24 @@ export default function ReportsView({
             {def?.params.includes('to') && (
               <Field label="To">
                 <input type="date" value={params.to} onChange={(e) => set('to', e.target.value)} className={inputCls} />
+              </Field>
+            )}
+            {def?.params.includes('fromWeekId') && (
+              <Field label="From week">
+                <select value={params.fromWeekId} onChange={(e) => set('fromWeekId', e.target.value)} className={inputCls}>
+                  {weeks.map((w) => (
+                    <option key={w.id} value={w.id}>{w.label}</option>
+                  ))}
+                </select>
+              </Field>
+            )}
+            {def?.params.includes('toWeekId') && (
+              <Field label="To week">
+                <select value={params.toWeekId} onChange={(e) => set('toWeekId', e.target.value)} className={inputCls}>
+                  {weeks.map((w) => (
+                    <option key={w.id} value={w.id}>{w.label}</option>
+                  ))}
+                </select>
               </Field>
             )}
             {def?.params.includes('groupBy') && (

@@ -50,6 +50,8 @@ Safeguards:
 | | `employee.rates` | Owner, Director, Accountant, GM |
 | | `schedule.edit` | store operators |
 | | `schedule.publish` | Owner, Director, GM, MUM |
+| Labor & Food Cost | `budget.manage` | Owner, Director |
+| | `budget.approve` | Owner, Director |
 | Administration | `user.manage` | Owner, Director |
 | | `role.manage` | Owner |
 | | `store.manage` | Owner, Director |

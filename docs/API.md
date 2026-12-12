@@ -82,6 +82,18 @@ Manual invoices entered through `POST /inventory/invoices` are created as `POSTE
 |---|---|---|---|
 | POST | `/receipts/scan` | `paidout.create` or `expense.create` | Multipart `file`: a text PDF or a photo (JPG/PNG/WEBP). Returns `{source: PDF_TEXT\|OCR, ocrConfidence, merchant, date, total, subtotal, tax, receiptNo, paymentMethod, items[], suggestedNatureId, warnings[]}`. Nothing is saved; the web app attaches the file to the paid out after it is created. |
 
+## Labor & food cost budgets
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/budgets/grid?storeIds=a,b&fromWeekId=&toWeekId=` | `budget.manage` | One row per store x week: saved budget, or the store's target % and a projected-sales suggestion (average of the last 4 recapped weeks). |
+| PUT | `/budgets` | `budget.manage` | `{rows:[{storeId, weekId, projectedSales, laborPct, foodPct, notes?}]}`. Labor budget = sales x labor %, food budget = sales x food %. Locked weeks are refused. Managers are notified. |
+| DELETE | `/budgets/store/:storeId/week/:weekId` | `budget.manage` | Remove a week's budget. |
+| GET | `/budgets/store/:storeId/week/:weekId` | store access | Budget, scheduled labor vs budget, approval state, and the week's actual sales / labor / food cost. |
+| POST | `/budgets/store/:storeId/week/:weekId/request-approval` | `schedule.edit` or `schedule.publish` | `{reason}` — asks the Owner / Director to allow the scheduled labor that is over budget. |
+| POST | `/budgets/approvals/:id/decide` | `budget.approve` | `{decision: APPROVED\|REJECTED, comment}` (comment required to reject). Approval allows labor up to the requested amount. |
+
+`GET /workforce/schedule/:storeId/:weekId` now includes `budget` (the same labor status). Publishing a schedule whose labor is over the budget (or over the last approved amount) returns 400 until it is approved or the budget is raised. Over-budget requests appear in `GET /approvals/queue` as `kind: LABOR_BUDGET`. Report key `budget-vs-actual` (fromWeekId, toWeekId, storeId).
+
 ## Notifications
 | Method | Path | Notes |
 |---|---|---|

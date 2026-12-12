@@ -43,7 +43,7 @@ const JOB_TITLES = [
 // Matches frontend TabKey (DASHBOARD excluded — it's the launcher itself, not a card on it).
 const DASHBOARD_CARDS = [
   'APPROVALS', 'RECAP', 'INVENTORY', 'PAYABLES', 'PAYROLL', 'WORKFORCE',
-  'FINANCIALS', 'PERFORMANCE', 'SUMMARY', 'REPORTS', 'EXPENSES', 'MEMOS', 'ADMIN',
+  'FINANCIALS', 'PERFORMANCE', 'SUMMARY', 'REPORTS', 'EXPENSES', 'MEMOS', 'ADMIN', 'BUDGETS'
 ];
 
 export async function seedPlatform(prisma: PrismaClient) {

@@ -1,12 +1,13 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { CheckCircle2, ClipboardCheck, FileText, History, Paperclip, Receipt, RefreshCw, Wallet, XCircle } from 'lucide-react';
+import { CheckCircle2, ClipboardCheck, FileText, History, Paperclip, Receipt, RefreshCw, Wallet, XCircle , Clock } from 'lucide-react';
 import { apiFetch } from '@/lib/api';
 import AttachmentsModal from './AttachmentsModal';
 import { Card, EmptyRow, StatCard, StatusBadge, btnGhost, fmtDate, fmtDateTime, fmtMoney, theadCls, thCls } from './ui';
 
 const KIND_META: Record<string, { label: string; icon: React.ComponentType<{ className?: string }> }> = {
+  LABOR_BUDGET: { label: 'Labor budget', icon: Clock },
   PAID_OUT: { label: 'Paid Out', icon: Wallet },
   EXPENSE_REQUEST: { label: 'Expense', icon: Receipt },
   VENDOR_INVOICE: { label: 'Invoice', icon: FileText },
@@ -59,7 +60,12 @@ export default function ApprovalsView({
     }
     setBusyId(item.id);
     try {
-      const path = item.kind === 'PAID_OUT' ? `/recaps/paid-outs/${item.id}/decide` : `/expenses/${item.id}/decide`;
+      const path =
+        item.kind === 'PAID_OUT'
+          ? `/recaps/paid-outs/${item.id}/decide`
+          : item.kind === 'LABOR_BUDGET'
+            ? `/budgets/approvals/${item.id}/decide`
+            : `/expenses/${item.id}/decide`;
       await apiFetch(path, { method: 'POST', body: JSON.stringify({ decision, comment }) });
       showMessage('ok', `${KIND_META[item.kind].label} ${fmtMoney(item.amount)} ${decision.toLowerCase()}.`);
       await load();
@@ -91,6 +97,7 @@ export default function ApprovalsView({
               <option value="ALL">All types</option>
               <option value="PAID_OUT">Paid outs</option>
               <option value="EXPENSE_REQUEST">Expenses</option>
+              <option value="LABOR_BUDGET">Labor over budget</option>
               <option value="VENDOR_INVOICE">Invoices</option>
             </select>
             <select value={storeFilter} onChange={(e) => setStoreFilter(e.target.value)} className="text-xs border border-slate-300 rounded-lg px-2 py-1.5">
@@ -159,13 +166,15 @@ export default function ApprovalsView({
                         <button onClick={() => onOpenInvoice(i.id)} className="px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 text-white font-bold text-[11px]">Open invoice</button>
                       ) : (
                         <>
-                          <button
-                            onClick={() => setAttach({ type: i.kind, id: i.id, title: `Receipts — ${i.title}` })}
-                            className="p-1 text-slate-400 hover:text-slate-800"
-                            title="Receipts"
-                          >
-                            <Paperclip className="w-3.5 h-3.5 inline" />
-                          </button>
+                          {i.kind !== 'LABOR_BUDGET' && (
+                            <button
+                              onClick={() => setAttach({ type: i.kind, id: i.id, title: `Receipts — ${i.title}` })}
+                              className="p-1 text-slate-400 hover:text-slate-800"
+                              title="Receipts"
+                            >
+                              <Paperclip className="w-3.5 h-3.5 inline" />
+                            </button>
+                          )}
                           {i.kind === 'PAID_OUT' && (
                             <button onClick={() => onOpenRecap(i.storeId, i.weekId)} className="px-2 py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-[11px]">Recap</button>
                           )}

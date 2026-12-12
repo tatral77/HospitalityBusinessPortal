@@ -38,12 +38,16 @@ import {
   ShieldCheck,
   Database,
   Store as StoreIcon,
+
+  Calculator,
 } from 'lucide-react';
 import { apiFetch, apiUpload, can, clearToken, getToken, setToken } from '@/lib/api';
 import NotificationBell from '@/components/NotificationBell';
 import ApprovalsView from '@/components/ApprovalsView';
 import PayablesView from '@/components/PayablesView';
 import RecapInvoicesCard from '@/components/RecapInvoicesCard';
+import RecapBudgetCard from '@/components/RecapBudgetCard';
+import BudgetSettingsView from '@/components/BudgetSettingsView';
 import ReportsView from '@/components/ReportsView';
 import WorkforceView from '@/components/WorkforceView';
 import AdminConsoleView from '@/components/AdminConsoleView';
@@ -59,6 +63,7 @@ type TabKey =
   | 'APPROVALS'
   | 'PAYABLES'
   | 'WORKFORCE'
+  | 'BUDGETS'
   | 'REPORTS'
   | 'RECAP'
   | 'INVENTORY'
@@ -78,6 +83,7 @@ const ALL_TABS: TabKey[] = [
   'PAYABLES',
   'PAYROLL',
   'WORKFORCE',
+  'BUDGETS',
   'FINANCIALS',
   'PERFORMANCE',
   'SUMMARY',
@@ -100,6 +106,7 @@ const MODULE_CATALOG: { key: TabKey; en: string; es: string; badge: string; icon
   { key: 'INVENTORY', en: 'Inventory & Food Cost', es: 'Inventario y Costo de Alimentos', badge: 'Phase 2', icon: Package, show: () => true },
   { key: 'PAYABLES', en: 'Accounts Payable', es: 'Cuentas por Pagar', badge: 'AP', icon: FileText, show: (u) => can(u, 'invoice.view') },
   { key: 'PAYROLL', en: 'Payroll, Tip Audit & HR', es: 'Nómina, Propinas y RRHH', badge: 'Phase 3', icon: Users, show: () => true },
+  { key: 'BUDGETS', en: 'Labor & Food Cost Setting', es: 'Presupuesto de Mano de Obra y Alimentos', badge: 'Budget', icon: Calculator, show: (u) => can(u, 'budget.manage') },
   { key: 'WORKFORCE', en: 'Employees & Scheduling', es: 'Empleados y Horarios', badge: 'HR', icon: CalendarDays, show: (u) => can(u, 'employee.view', 'schedule.edit') },
   { key: 'FINANCIALS', en: 'DSR, 3PD, DFO & Entity P&L', es: 'Ventas DSR, 3PD, DFO y P&L', badge: 'Phase 4', icon: Landmark, show: () => true },
   { key: 'PERFORMANCE', en: 'Brand KPIs, Facilities & Growth', es: 'KPIs, Auditorías, Equipos y M&A', badge: 'Phase 5', icon: Award, show: () => true },
@@ -1142,7 +1149,7 @@ export default function PortalPage() {
               }}
               className="text-xs px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-white font-semibold flex items-center gap-1"
             >
-              <LogOut className="w-3.5 h-3.5" /> Exit
+              <LogOut className="w-3.5 h-3.5" /> Sign out
             </button>
           </div>
         </div>
@@ -2060,6 +2067,9 @@ export default function PortalPage() {
                 </table>
               </div>
             </div>
+
+            {/* Labor & food budget vs actual for this week */}
+            <RecapBudgetCard storeId={selectedStoreId} weekId={selectedWeekId} refreshKey={recap?.updatedAt} />
 
             {/* Vendor invoices in this Denny's week (McLane / produce) */}
             <RecapInvoicesCard
@@ -3348,6 +3358,9 @@ export default function PortalPage() {
             selectedWeekId={selectedWeekId}
             showMessage={showMessage}
           />
+        )}
+        {activeTab === 'BUDGETS' && (
+          <BudgetSettingsView stores={stores} weeks={weeks} selectedWeekId={selectedWeekId} showMessage={showMessage} />
         )}
         {activeTab === 'REPORTS' && (
           <ReportsView

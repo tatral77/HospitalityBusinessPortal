@@ -16,6 +16,8 @@
 - Open an employee to change status (a reason is required to terminate), add a job or change a pay rate (every change is kept in the rate history).
 
 ## Schedule
+The **Labor & Food Cost Budget** panel at the top of the schedule shows the week's projected sales, labor budget and food cost budget set by the Owner or Director, and a bar of scheduled labor against the budget (green, amber near the limit, red over). If the schedule goes over the labor budget you can keep building it, but **Publish** is blocked: click **Request approval**, explain why (for example a catering order), and wait for the Owner or Director — you are notified when they decide. If they approve, you can publish; adding more labor beyond the approved amount needs a new approval.
+
 **Employees & Scheduling → Weekly Schedule** (pick the store and week in the header)
 - Click **+** in a day to add a shift; click a shift to change or delete it. Totals per day and per person update as you go; people over 40 hours are flagged.
 - **Copy last week** to start from the previous schedule, or **Import CSV** (`employee,date,start,end,station`).
