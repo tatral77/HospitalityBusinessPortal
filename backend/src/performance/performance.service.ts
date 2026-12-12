@@ -27,7 +27,7 @@ export class PerformanceService {
       orderBy: { date: 'desc' },
     });
 
-    // Build Cross-Store Review Theme Matrix (FR-5.04)
+    // Build Cross-Store Review Theme Matrix 
     const allReviews = await this.prisma.guestReview.findMany({ include: { store: true } });
     const themeCounts: Record<string, number> = {};
     for (const r of allReviews) {

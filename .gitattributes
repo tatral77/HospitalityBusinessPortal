@@ -1,0 +1,8 @@
+# Never change line endings in documents and images (keeps PDF byte offsets valid)
+*.pdf binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.xlsx binary
+*.dump binary

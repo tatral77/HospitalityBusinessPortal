@@ -1,5 +1,5 @@
 $ErrorActionPreference = 'Stop'
-$base = 'http://localhost:4001/api'
+$base = 'http://localhost:4000/api'
 
 Write-Host "================================================================================" -ForegroundColor Cyan
 Write-Host " DENNY'S MULTI-STORE OPERATIONS PLATFORM (SRS v1.1) - FULL PHASE 1-5 VERIFIER" -ForegroundColor Cyan
@@ -32,7 +32,8 @@ if ($weeks.Count -eq 52) {
 # PHASE 2 ACCEPTANCE CRITERIA (SRS Section 7.3)
 # ------------------------------------------------------------------------------
 Write-Host "`n--- PHASE 2: McLane Guide, Produce Partials and Monthly Food Cost Pct (Section 7.3) ---" -ForegroundColor Yellow
-$countUrl = "$base/inventory/store/$($store7916.id)/count?year=2026&month=10"
+# The Section 7.3 acceptance data (biscuits, lemons, 28.18%) is seeded in November; October is the closed prior month.
+$countUrl = "$base/inventory/store/$($store7916.id)/count?year=2026&month=11"
 $count7916 = Invoke-RestMethod -Uri $countUrl -Headers $headers
 $biscuitLines = $count7916.lines | Where-Object { $_.item.vendorItemNo -eq '104821' }
 $biscuitCases = ($biscuitLines | Measure-Object -Property totalCases -Sum).Sum

@@ -11,13 +11,35 @@ import { InventoryModule } from './inventory/inventory.module';
 import { PayrollModule } from './payroll/payroll.module';
 import { FinancialsModule } from './financials/financials.module';
 import { PerformanceModule } from './performance/performance.module';
+import { RbacModule } from './rbac/rbac.module';
+import { NotificationsModule } from './notifications/notifications.module';
+import { FilesModule } from './files/files.module';
+import { MasterDataModule } from './master-data/master-data.module';
+import { InvoicesModule } from './invoices/invoices.module';
+import { ReportsModule } from './reports/reports.module';
+import { WorkforceModule } from './workforce/workforce.module';
+import { ApprovalsModule } from './approvals/approvals.module';
+import { HealthModule } from './health/health.controller';
+import { ReceiptsModule } from './receipts/receipts.module';
+import { BudgetsModule } from './budgets/budgets.module';
 
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
     PrismaModule,
     AuditModule,
+    RbacModule,
+    NotificationsModule,
+    FilesModule,
+    MasterDataModule,
+    HealthModule,
     AuthModule,
+    InvoicesModule,
+    ReportsModule,
+    WorkforceModule,
+    ApprovalsModule,
+    ReceiptsModule,
+    BudgetsModule,
     MasterModule,
     RecapModule,
     ExpensesModule,

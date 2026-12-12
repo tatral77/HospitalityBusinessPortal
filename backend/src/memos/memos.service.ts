@@ -51,7 +51,7 @@ export class MemosService {
   ) {
     if (user.primaryRole !== Role.DIR_OPS && user.primaryRole !== Role.OWNER) {
       throw new ForbiddenException(
-        'Only the Director of Operations or Owner can publish staff memos (FR-1.25).',
+        'Only the Director of Operations or Owner can publish staff memos.',
       );
     }
 

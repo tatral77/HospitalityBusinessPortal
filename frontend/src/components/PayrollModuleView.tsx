@@ -15,6 +15,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { apiFetch } from '@/lib/api';
+import { fmtDate } from './ui';
 
 function fmtCurrency(val: number | undefined | null): string {
   const n = Number(val || 0);
@@ -47,23 +48,23 @@ export default function PayrollModuleView({
   const [shifts, setShifts] = useState<any[]>([]);
   const [batchResults, setBatchResults] = useState<any[] | null>(null);
 
-  // Mapping inline edit state (FR-3.05)
+  // Mapping inline edit state 
   const [adpFileEdits, setAdpFileEdits] = useState<Record<string, string>>({});
 
-  // Advance form state (FR-3.10)
+  // Advance form state 
   const [advEmpId, setAdvEmpId] = useState('');
   const [advAmount, setAdvAmount] = useState('150');
   const [advInstallments, setAdvInstallments] = useState('3');
   const [advNotes, setAdvNotes] = useState('');
 
-  // Schedule form state (FR-3.15)
+  // Schedule form state 
   const [schEmpId, setSchEmpId] = useState('');
   const [schDate, setSchDate] = useState('2026-10-31');
   const [schShiftType, setSchShiftType] = useState('AM_6_TO_6');
   const [schStation, setSchStation] = useState('FOH_SERVER');
   const [schHours, setSchHours] = useState('12');
 
-  // Xformity Import Modal (FR-3.03)
+  // Xformity Import Modal 
   const [showImportModal, setShowImportModal] = useState(false);
   const [xformityText, setXformityText] = useState(
     'XF-7916-1048 | Kayla Henderson | 5 | Server | 2.13 | 8 | 0 | 25.00 | 5.00',
@@ -118,7 +119,7 @@ export default function PayrollModuleView({
         }),
       });
       await loadPhase3Data();
-      showMessage('ok', 'Xformity Corporate ID ↔ ADP File # mapping saved (FR-3.01 / FR-3.05).');
+      showMessage('ok', 'Xformity Corporate ID ↔ ADP File # mapping saved.');
     } catch (err: any) {
       showMessage('err', err.message);
     }
@@ -132,7 +133,7 @@ export default function PayrollModuleView({
       await loadPhase3Data();
       showMessage(
         'ok',
-        `ADP EPI CSV generated for Co Code ${exp.companyCode} (Folder ${exp.storeFolder}, Batch ${exp.batchId}) (FR-3.08)!`,
+        `ADP EPI CSV generated for Co Code ${exp.companyCode} (Folder ${exp.storeFolder}, Batch ${exp.batchId})!`,
       );
     } catch (err: any) {
       showMessage('err', err.message);
@@ -147,7 +148,7 @@ export default function PayrollModuleView({
       });
       setBatchResults(res);
       await loadPhase3Data();
-      showMessage('ok', 'Executed Multi-Store Payroll Package across all 5 entities (FR-3.20)!');
+      showMessage('ok', 'Executed Multi-Store Payroll Package across all 5 entities!');
     } catch (err: any) {
       showMessage('err', err.message);
     }
@@ -200,7 +201,7 @@ export default function PayrollModuleView({
       });
       setShowImportModal(false);
       await loadPhase3Data();
-      showMessage('ok', 'Xformity Payroll Detail imported and audited for tip-credit compliance (FR-3.03, FR-3.06).');
+      showMessage('ok', 'Xformity Payroll Detail imported and audited for tip-credit compliance.');
     } catch (err: any) {
       showMessage('err', err.message);
     }
@@ -221,7 +222,7 @@ export default function PayrollModuleView({
       });
       setAdvNotes('');
       await loadPhase3Data();
-      showMessage('ok', 'Employee cash advance scheduled for payroll deduction (FR-3.10).');
+      showMessage('ok', 'Employee cash advance scheduled for payroll deduction.');
     } catch (err: any) {
       showMessage('err', err.message);
     }
@@ -234,7 +235,7 @@ export default function PayrollModuleView({
         body: JSON.stringify({ completed }),
       });
       await loadPhase3Data();
-      showMessage('ok', 'Onboarding checklist item updated (FR-3.12).');
+      showMessage('ok', 'Onboarding checklist item updated.');
     } catch (err: any) {
       showMessage('err', err.message);
     }
@@ -248,7 +249,7 @@ export default function PayrollModuleView({
       await loadPhase3Data();
       showMessage(
         'ok',
-        'Job offer accepted! Created employee record and initialized state onboarding checklist (FR-3.12, FR-3.21).',
+        'Job offer accepted! Created employee record and initialized state onboarding checklist.',
       );
     } catch (err: any) {
       showMessage('err', err.message);
@@ -271,7 +272,7 @@ export default function PayrollModuleView({
         }),
       });
       await loadPhase3Data();
-      showMessage('ok', '12-hour FOH/BOH shift scheduled (FR-3.15).');
+      showMessage('ok', '12-hour FOH/BOH shift scheduled.');
     } catch (err: any) {
       showMessage('err', err.message);
     }
@@ -293,27 +294,27 @@ export default function PayrollModuleView({
           {[
             {
               key: 'PAYROLL',
-              label: 'Consolidated Payroll, Tip Audit & ADP EPI (FR-3.02–3.09, 3.20)',
+              label: 'Consolidated Payroll, Tip Audit & ADP EPI (3.09, 3.20)',
               icon: FileSpreadsheet,
             },
             {
               key: 'EMPLOYEES',
-              label: 'Employee Master & ADP ID Mapping (FR-3.01, 3.05, 3.16)',
+              label: 'Employee Master & ADP ID Mapping (3.05, 3.16)',
               icon: Users,
             },
             {
               key: 'ADVANCES',
-              label: 'Cash Advance Ledger (FR-3.10)',
+              label: 'Cash Advance Ledger ',
               icon: DollarSign,
             },
             {
               key: 'ONBOARDING',
-              label: 'Onboarding (TX/OK/LA), I-9 Vault & Applicants (FR-3.12–3.14, 3.21)',
+              label: 'Onboarding (TX/OK/LA), I-9 Vault & Applicants (3.14, 3.21)',
               icon: UserCheck,
             },
             {
               key: 'SCHEDULE',
-              label: 'Weekly 12-Hr FOH/BOH Schedule (FR-3.15)',
+              label: 'Weekly 12-Hr FOH/BOH Schedule ',
               icon: CalendarClock,
             },
           ].map((t) => {
@@ -336,11 +337,11 @@ export default function PayrollModuleView({
       </div>
 
       {/* =================================================================== */}
-      {/* SUB-TAB 1: CONSOLIDATED PAYROLL, TIP AUDIT & ADP EPI (FR-3.02–3.20) */}
+      {/* SUB-TAB 1: CONSOLIDATED PAYROLL, TIP AUDIT & ADP EPI (3.20) */}
       {/* =================================================================== */}
       {subTab === 'PAYROLL' && activePeriod && (
         <div className="space-y-6">
-          {/* Top Period Header & One-Click Multi-Store Batch Action (FR-3.02, FR-3.08, FR-3.20) */}
+          {/* Top Period Header & One-Click Multi-Store Batch Action */}
           <div className="bg-slate-900 text-white p-6 rounded-2xl shadow-lg flex flex-col lg:flex-row lg:items-center justify-between gap-4">
             <div>
               <div className="flex items-center gap-2">
@@ -365,29 +366,29 @@ export default function PayrollModuleView({
                 onClick={() => setShowImportModal(true)}
                 className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-semibold text-xs flex items-center gap-1.5 border border-slate-700"
               >
-                <Upload className="w-3.5 h-3.5" /> Import Xformity Payroll Detail (FR-3.03)
+                <Upload className="w-3.5 h-3.5" /> Import Xformity Payroll Detail 
               </button>
               <button
                 onClick={() => handleGenerateEpi(activePeriod.id)}
                 className="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs flex items-center gap-1.5 shadow"
               >
-                <Download className="w-3.5 h-3.5" /> Generate Store ADP EPI CSV (FR-3.08)
+                <Download className="w-3.5 h-3.5" /> Generate Store ADP EPI CSV 
               </button>
               <button
                 onClick={handleRunAllStoresBatch}
                 className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center gap-1.5 shadow"
               >
-                <FolderKanban className="w-3.5 h-3.5" /> Run All 5 Stores Payroll Package (FR-3.20)
+                <FolderKanban className="w-3.5 h-3.5" /> Run All 5 Stores Payroll Package 
               </button>
             </div>
           </div>
 
-          {/* Multi-Store Batch Output Folders (FR-3.20: 007916, 008615, 007631, 008594, 009318) */}
+          {/* Multi-Store Batch Output Folders (: 007916, 008615, 007631, 008594, 009318) */}
           {batchResults && (
             <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-3">
               <div className="flex items-center justify-between">
                 <h3 className="font-bold text-sm text-slate-900">
-                  All-Stores Payroll Package Output Folders (FR-3.20)
+                  All-Stores Payroll Package Output Folders 
                 </h3>
                 <button
                   onClick={() => setBatchResults(null)}
@@ -431,7 +432,7 @@ export default function PayrollModuleView({
                       ) : (
                         <>
                           <span className="px-2 py-0.5 rounded bg-red-200 text-red-900 font-bold text-[10px]">
-                            BLOCKED (FR-3.05)
+                            BLOCKED 
                           </span>
                           <div className="text-[11px] text-red-700 mt-1">{b.message}</div>
                         </>
@@ -443,13 +444,12 @@ export default function PayrollModuleView({
             </div>
           )}
 
-          {/* Consolidated Payroll & Minimum-Wage Tip-Credit Audit Table (FR-3.04, FR-3.06, FR-3.07) */}
+          {/* Consolidated Payroll & Minimum-Wage Tip-Credit Audit Table */}
           <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
             <div className="px-6 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h3 className="font-bold text-base text-slate-900">
-                  Consolidated Payroll &amp; Minimum-Wage / Tip-Credit Audit Sheet (FR-3.04, FR-3.06,
-                  FR-3.07)
+                  Consolidated Payroll &amp; Minimum-Wage / Tip-Credit Audit Sheet
                 </h3>
                 <p className="text-xs text-slate-500">
                   Tipped servers ($2.13/hr) must reach at least $7.25/hr ($5.12/hr tip credit =
@@ -464,8 +464,8 @@ export default function PayrollModuleView({
                 <thead className="bg-slate-50 text-slate-600 uppercase border-b border-slate-200">
                   <tr>
                     <th className="py-3 px-3">Employee &amp; Corp ID</th>
-                    <th className="py-3 px-3">ADP File # (FR-3.05)</th>
-                    <th className="py-3 px-3">Job Code &amp; Role (FR-3.07)</th>
+                    <th className="py-3 px-3">ADP File # </th>
+                    <th className="py-3 px-3">Job Code &amp; Role </th>
                     <th className="py-3 px-3 text-right">Pay Rate</th>
                     <th className="py-3 px-3 text-right">Reg / OT Hrs</th>
                     <th className="py-3 px-3 text-right">Total Tips (Code T)</th>
@@ -570,7 +570,7 @@ export default function PayrollModuleView({
             </div>
           </div>
 
-          {/* Generated ADP EPI CSV Preview & Version History (FR-3.08) */}
+          {/* Generated ADP EPI CSV Preview & Version History */}
           {activePeriod.epiExports?.length > 0 && (
             <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-3">
               <div className="flex items-center justify-between">
@@ -581,7 +581,7 @@ export default function PayrollModuleView({
                     {activePeriod.epiExports[0].storeFolder}/)
                   </h3>
                   <p className="text-xs text-slate-500">
-                    Matches ADP Workforce Now EPI CSV specification row for row (FR-3.08)
+                    Matches ADP Workforce Now EPI CSV specification row for row 
                   </p>
                 </div>
                 <button
@@ -600,15 +600,14 @@ export default function PayrollModuleView({
       )}
 
       {/* =================================================================== */}
-      {/* SUB-TAB 2: EMPLOYEE MASTER & ADP ID MAPPING (FR-3.01, 3.05, 3.16)   */}
+      {/* SUB-TAB 2: EMPLOYEE MASTER & ADP ID MAPPING (3.05, 3.16) */}
       {/* =================================================================== */}
       {subTab === 'EMPLOYEES' && (
         <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
             <div>
               <h3 className="font-bold text-base text-slate-900">
-                Employee Master, Xformity ↔ ADP Mapping &amp; Ignite Training (FR-3.01, FR-3.05,
-                FR-3.16)
+                Employee Master, Xformity ↔ ADP Mapping &amp; Ignite Training
               </h3>
               <p className="text-xs text-slate-500">
                 Resolve unmapped Corporate IDs here to unblock ADP EPI exports. Store Ignite
@@ -623,9 +622,9 @@ export default function PayrollModuleView({
                 <th className="py-2.5 px-3">Employee</th>
                 <th className="py-2.5 px-3">Work State</th>
                 <th className="py-2.5 px-3">Xformity Corp ID</th>
-                <th className="py-2.5 px-3">ADP File # (Editable FR-3.05)</th>
-                <th className="py-2.5 px-3">Job Codes &amp; Rates (FR-3.07)</th>
-                <th className="py-2.5 px-3">Ignite Training % (FR-3.16)</th>
+                <th className="py-2.5 px-3">ADP File # (Editable)</th>
+                <th className="py-2.5 px-3">Job Codes &amp; Rates </th>
+                <th className="py-2.5 px-3">Ignite Training % </th>
                 <th className="py-2.5 px-3 text-right">Save Mapping</th>
               </tr>
             </thead>
@@ -689,13 +688,13 @@ export default function PayrollModuleView({
       )}
 
       {/* =================================================================== */}
-      {/* SUB-TAB 3: CASH ADVANCE LEDGER (FR-3.10)                            */}
+      {/* SUB-TAB 3: CASH ADVANCE LEDGER */}
       {/* =================================================================== */}
       {subTab === 'ADVANCES' && (
         <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-5">
           <div>
             <h3 className="font-bold text-base text-slate-900">
-              Employee Cash Advance Ledger &amp; Scheduled Payroll Recovery (FR-3.10)
+              Employee Cash Advance Ledger &amp; Scheduled Payroll Recovery 
             </h3>
             <p className="text-xs text-slate-500">
               Advances are recovered across N pay dates and automatically added as deductions on the
@@ -804,10 +803,10 @@ export default function PayrollModuleView({
       {/* =================================================================== */}
       {subTab === 'ONBOARDING' && (
         <div className="space-y-6">
-          {/* Applicants Queue (FR-3.21) */}
+          {/* Applicants Queue */}
           <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-3">
             <h3 className="font-bold text-base text-slate-900">
-              Store Job Applicants Queue (FR-3.21 — Accepting an Offer Starts State Onboarding)
+              Store Job Applicants Queue (Accepting an Offer Starts State Onboarding)
             </h3>
             <table className="w-full text-xs text-left">
               <thead className="bg-slate-50 text-slate-600 uppercase border-b border-slate-200">
@@ -848,7 +847,7 @@ export default function PayrollModuleView({
             </table>
           </div>
 
-          {/* State-Specific Onboarding Checklists & Restricted I-9 Vault (FR-3.12, FR-3.14) */}
+          {/* State-Specific Onboarding Checklists & Restricted I-9 Vault */}
           <div className="space-y-4">
             {employees.map((emp) => {
               const incompleteCount = (emp.onboardingTasks || []).filter(
@@ -882,7 +881,7 @@ export default function PayrollModuleView({
                     >
                       {incompleteCount === 0
                         ? '✓ Eligible for FOH/BOH Schedule'
-                        : `Blocked from Schedule (${incompleteCount} Required Item(s) Open — FR-3.12)`}
+                        : `Blocked from Schedule (${incompleteCount} Required Item(s) Open)`}
                     </span>
                   </div>
 
@@ -908,7 +907,7 @@ export default function PayrollModuleView({
                             {t.isI9Vault && (
                               <div className="text-[10px] text-amber-800 font-bold flex items-center gap-1 mt-0.5">
                                 <ShieldAlert className="w-3 h-3" /> Restricted I-9 Bucket (Separated
-                                from Personnel File — FR-3.14)
+                                from Personnel File)
                               </div>
                             )}
                           </div>
@@ -933,17 +932,17 @@ export default function PayrollModuleView({
       )}
 
       {/* =================================================================== */}
-      {/* SUB-TAB 5: WEEKLY FOH/BOH 12-HOUR SCHEDULE BUILDER (FR-3.15)        */}
+      {/* SUB-TAB 5: WEEKLY FOH/BOH 12-HOUR SCHEDULE BUILDER */}
       {/* =================================================================== */}
       {subTab === 'SCHEDULE' && (
         <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-5">
           <div>
             <h3 className="font-bold text-base text-slate-900">
-              Weekly FOH / BOH 12-Hour Shift Schedule Builder (6am–6pm / 6pm–6am — FR-3.15)
+              Weekly FOH / BOH 12-Hour Shift Schedule Builder (6am–6pm / 6pm–6am)
             </h3>
             <p className="text-xs text-slate-500">
               Automatically blocks scheduling any employee who has incomplete required onboarding
-              items (FR-3.12).
+              items.
             </p>
           </div>
 
@@ -1029,7 +1028,7 @@ export default function PayrollModuleView({
             <tbody className="divide-y divide-slate-200">
               {shifts.map((sh) => (
                 <tr key={sh.id}>
-                  <td className="py-2.5 px-3">{sh.date?.slice(0, 10)}</td>
+                  <td className="py-2.5 px-3">{fmtDate(sh.date)}</td>
                   <td className="py-2.5 px-3 font-semibold">{sh.shiftType}</td>
                   <td className="py-2.5 px-3">{sh.station}</td>
                   <td className="py-2.5 px-3 font-bold">{sh.employee?.name}</td>
@@ -1043,12 +1042,12 @@ export default function PayrollModuleView({
         </div>
       )}
 
-      {/* Xformity Import Modal (FR-3.03) */}
+      {/* Xformity Import Modal */}
       {showImportModal && (
         <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-lg w-full p-6 space-y-4">
             <h3 className="font-bold text-base text-slate-900">
-              Import Xformity Payroll Detail — Date Range (FR-3.03 &amp; FR-3.06)
+              Import Xformity Payroll Detail — Date Range
             </h3>
             <p className="text-xs text-slate-600">
               Format:{' '}

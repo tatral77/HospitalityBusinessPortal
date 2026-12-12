@@ -8,6 +8,7 @@ import {
 } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
 import { ensureDatabaseUrl } from '../src/prisma/prisma.service';
+import { seedPlatform } from './seed-platform';
 
 ensureDatabaseUrl();
 const prisma = new PrismaClient();
@@ -185,9 +186,9 @@ async function main() {
     { name: 'Non-Food', code: 'NON_FOOD', affectsFoodCost: false, affectsLabor: false, requiresEmp: false, sortOrder: 2 },
     { name: 'Advance Pay', code: 'ADVANCE_PAY', affectsFoodCost: false, affectsLabor: false, requiresEmp: true, sortOrder: 3 },
     { name: 'Cash back to Customer', code: 'CASH_BACK_CUSTOMER', affectsFoodCost: false, affectsLabor: false, requiresEmp: false, sortOrder: 4 },
-    { name: 'Bonus', code: 'BONUS', affectsFoodCost: false, affectsLabor: false, requiresEmp: false, sortOrder: 5 },
+    { name: 'Bonus', code: 'BONUS', affectsFoodCost: false, affectsLabor: true, requiresEmp: false, sortOrder: 5 },
     { name: 'Maintenance', code: 'MAINTENANCE', affectsFoodCost: false, affectsLabor: false, requiresEmp: false, sortOrder: 6 },
-    { name: 'Pay Difference', code: 'PAY_DIFFERENCE', affectsFoodCost: false, affectsLabor: false, requiresEmp: false, sortOrder: 7 },
+    { name: 'Pay Difference', code: 'PAY_DIFFERENCE', affectsFoodCost: false, affectsLabor: true, requiresEmp: false, sortOrder: 7 },
     { name: 'Cash Paid Labor', code: 'CASH_PAID_LABOR', affectsFoodCost: false, affectsLabor: true, requiresEmp: false, sortOrder: 8 },
     { name: 'Landscaping', code: 'LANDSCAPING', affectsFoodCost: false, affectsLabor: false, requiresEmp: false, sortOrder: 9 },
     { name: 'Office Supply', code: 'OFFICE_SUPPLY', affectsFoodCost: false, affectsLabor: false, requiresEmp: false, sortOrder: 10 },
@@ -222,8 +223,9 @@ async function main() {
     piNatureMap[n.code] = upserted;
   }
 
-  // 5. Denny's Calendar for 2026 (FR-1.04: Week 1 ends 01/07/2026, Thursday 7:00 AM to Thursday 7:00 AM)
-  const week1End = new Date('2026-01-07T07:00:00.000-06:00');
+  // 5. Denny's Calendar for 2026 (FR-1.04: Week runs Thursday 7:00 AM to next Thursday
+  // 7:00 AM; Jan 1, 2026 is a Thursday, so Week 1 starts there and ends 01/08/2026).
+  const week1End = new Date('2026-01-08T07:00:00.000-06:00');
   const week1Start = new Date(week1End.getTime() - 7 * 24 * 60 * 60 * 1000);
   const weekMap: Record<number, any> = {};
 
@@ -233,8 +235,10 @@ async function main() {
     const periodNo = Math.min(13, Math.ceil(w / 4));
     const midPoint = new Date(startsAt.getTime() + 3.5 * 24 * 60 * 60 * 1000);
     const month = midPoint.getUTCMonth() + 1;
-    const startStr = startsAt.toISOString().slice(0, 10);
-    const endStr = endsAt.toISOString().slice(0, 10);
+    const toMMDDYYYY = (d: Date) =>
+      `${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}-${d.getUTCFullYear()}`;
+    const startStr = toMMDDYYYY(startsAt);
+    const endStr = toMMDDYYYY(endsAt);
     const label = `W${String(w).padStart(2, '0')} (${startStr} 07:00 to ${endStr} 07:00)`;
 
     const upserted = await prisma.dennysWeek.upsert({
@@ -1010,6 +1014,10 @@ async function main() {
       openingValue: 20000.0,
       closingValue: 19500.0,
       netFoodPurchases: 15000.0,
+      // Purchases are derived from posted invoices unless overridden; the acceptance
+      // scenario (SRS 7.3) states $15,000 of net food purchases, so seed it as the override.
+      netFoodPurchasesOverride: 15000.0,
+      netFoodPurchasesOverrideReason: 'SRS 7.3 acceptance scenario: $15,000 net food purchases',
       monthlySales: 55000.0,
       costOfFoodUsed: 15500.0,
       foodCostPct: 28.18,
@@ -2828,6 +2836,8 @@ async function main() {
       ],
     });
   }
+
+  await seedPlatform(prisma);
 
   console.log('Seed completed successfully!');
 }

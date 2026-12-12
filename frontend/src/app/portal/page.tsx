@@ -22,14 +22,37 @@ import {
   ShieldAlert,
   Building2,
   UserCheck,
+  UserPlus,
   Globe,
   RefreshCw,
   Package,
   Users,
   Landmark,
   Award,
+  ClipboardCheck,
+  FileText,
+  BarChart3,
+  CalendarDays,
+  Paperclip,
+  Ban,
+  ShieldCheck,
+  Database,
+  Store as StoreIcon,
+
+  Calculator,
 } from 'lucide-react';
-import { apiFetch, clearToken, getToken, setToken } from '@/lib/api';
+import { apiFetch, apiUpload, can, clearToken, getToken, setToken } from '@/lib/api';
+import NotificationBell from '@/components/NotificationBell';
+import ApprovalsView from '@/components/ApprovalsView';
+import PayablesView from '@/components/PayablesView';
+import RecapInvoicesCard from '@/components/RecapInvoicesCard';
+import RecapBudgetCard from '@/components/RecapBudgetCard';
+import BudgetSettingsView from '@/components/BudgetSettingsView';
+import ReportsView from '@/components/ReportsView';
+import WorkforceView from '@/components/WorkforceView';
+import AdminConsoleView from '@/components/AdminConsoleView';
+import AttachmentsModal from '@/components/AttachmentsModal';
+import { fmtDate, useReasonPrompt } from '@/components/ui';
 import InventoryModuleView from '@/components/InventoryModuleView';
 import PayrollModuleView from '@/components/PayrollModuleView';
 import FinancialsModuleView from '@/components/FinancialsModuleView';
@@ -37,6 +60,11 @@ import PerformanceModuleView from '@/components/PerformanceModuleView';
 
 type TabKey =
   | 'DASHBOARD'
+  | 'APPROVALS'
+  | 'PAYABLES'
+  | 'WORKFORCE'
+  | 'BUDGETS'
+  | 'REPORTS'
   | 'RECAP'
   | 'INVENTORY'
   | 'PAYROLL'
@@ -46,6 +74,50 @@ type TabKey =
   | 'EXPENSES'
   | 'MEMOS'
   | 'ADMIN';
+
+const ALL_TABS: TabKey[] = [
+  'DASHBOARD',
+  'APPROVALS',
+  'RECAP',
+  'INVENTORY',
+  'PAYABLES',
+  'PAYROLL',
+  'WORKFORCE',
+  'BUDGETS',
+  'FINANCIALS',
+  'PERFORMANCE',
+  'SUMMARY',
+  'REPORTS',
+  'EXPENSES',
+  'MEMOS',
+  'ADMIN',
+];
+
+/**
+ * Every module a Dashboard card can link to (DASHBOARD itself excluded — it's
+ * the launcher, not a card on it). `show` is the security check and stays
+ * hardcoded here, never admin-editable; the dashboard-cards admin screen can
+ * only override `active` (hide/show) and `label` (display text) per key via
+ * /master-data/dashboard-cards, merged in at render time.
+ */
+const MODULE_CATALOG: { key: TabKey; en: string; es: string; badge: string; icon: any; show: (user: any) => boolean }[] = [
+  { key: 'APPROVALS', en: 'Approvals', es: 'Aprobaciones', badge: 'Queue', icon: ClipboardCheck, show: (u) => can(u, 'paidout.approve', 'expense.approve', 'invoice.review', 'invoice.post') },
+  { key: 'RECAP', en: 'Weekly Recap Workbook', es: 'Reporte Semanal', badge: 'Phase 1', icon: FileSpreadsheet, show: () => true },
+  { key: 'INVENTORY', en: 'Inventory & Food Cost', es: 'Inventario y Costo de Alimentos', badge: 'Phase 2', icon: Package, show: () => true },
+  { key: 'PAYABLES', en: 'Accounts Payable', es: 'Cuentas por Pagar', badge: 'AP', icon: FileText, show: (u) => can(u, 'invoice.view') },
+  { key: 'PAYROLL', en: 'Payroll, Tip Audit & HR', es: 'Nómina, Propinas y RRHH', badge: 'Phase 3', icon: Users, show: () => true },
+  { key: 'BUDGETS', en: 'Labor & Food Cost Setting', es: 'Presupuesto de Mano de Obra y Alimentos', badge: 'Budget', icon: Calculator, show: (u) => can(u, 'budget.manage') },
+  { key: 'WORKFORCE', en: 'Employees & Scheduling', es: 'Empleados y Horarios', badge: 'HR', icon: CalendarDays, show: (u) => can(u, 'employee.view', 'schedule.edit') },
+  { key: 'FINANCIALS', en: 'DSR, 3PD, DFO & Entity P&L', es: 'Ventas DSR, 3PD, DFO y P&L', badge: 'Phase 4', icon: Landmark, show: () => true },
+  { key: 'PERFORMANCE', en: 'Brand KPIs, Facilities & Growth', es: 'KPIs, Auditorías, Equipos y M&A', badge: 'Phase 5', icon: Award, show: () => true },
+  { key: 'SUMMARY', en: '52-Week & Monthly View', es: 'Resumen 52 Semanas / Mes', badge: 'Phase 1', icon: CalendarRange, show: () => true },
+  { key: 'REPORTS', en: 'Reports & Exports', es: 'Reportes y Exportación', badge: 'Reports', icon: BarChart3, show: (u) => can(u, 'report.view') },
+  { key: 'EXPENSES', en: 'Expense Approvals', es: 'Solicitudes de Gastos', badge: 'Phase 1', icon: Receipt, show: () => true },
+  { key: 'MEMOS', en: 'Staff Memos', es: 'Memorandos de Personal', badge: 'Phase 1', icon: Megaphone, show: () => true },
+  { key: 'ADMIN', en: 'Stores, Users & Audit', es: 'Tiendas, Usuarios y Auditoría', badge: 'Admin', icon: Settings, show: () => true },
+];
+
+const PORTAL_YEAR = new Date().getFullYear();
 
 const QUICK_SWITCH_USERS = [
   { label: 'Owner (Shahzad)', email: 'owner@lonestarhospitality.com' },
@@ -73,6 +145,18 @@ export default function PortalPage() {
   const [activeTab, setActiveTab] = useState<TabKey>('DASHBOARD');
   const [lang, setLang] = useState<'EN' | 'ES'>('EN'); // NFR-U2: Spanish option for store screens
   const [toast, setToast] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [openInvoiceId, setOpenInvoiceId] = useState<string | null>(null);
+  const [adminSection, setAdminSection] = useState<'USERS' | 'ROLES' | 'MASTER' | 'STORES' | 'CARDS'>('USERS');
+  const [cardConfig, setCardConfig] = useState<any[]>([]);
+  const [attachTarget, setAttachTarget] = useState<{ type: string; id: string; title: string; readOnly?: boolean } | null>(null);
+  const [expenseCategories, setExpenseCategories] = useState<string[]>([
+    'Supplies and Maintenance',
+    'Equipment & Facilities',
+    'Technology and POS',
+    'Utilities & Occupancy',
+    'Local Store Marketing',
+  ]);
+  const reasonPrompt = useReasonPrompt();
 
   // Master data
   const [stores, setStores] = useState<any[]>([]);
@@ -91,11 +175,11 @@ export default function PortalPage() {
   // Tab 2: Weekly Recap state
   const [recap, setRecap] = useState<any>(null);
   const [recapInputs, setRecapInputs] = useState({
-    netSale: '0',
-    laborSystem: '0',
-    mclaneTotal: '0',
-    mclaneFood: '0',
-    produce: '0',
+    netSale: '',
+    laborSystem: '',
+    mclaneTotal: '',
+    mclaneFood: '',
+    produce: '',
     notes: '',
   });
   const [reopenReason, setReopenReason] = useState('');
@@ -103,14 +187,20 @@ export default function PortalPage() {
 
   // Paid-Out Form
   const [poDate, setPoDate] = useState('');
+  // Only entered/required when poDate falls on the week's closing day (see weekEndDayStr).
+  const [poTimeOfDay, setPoTimeOfDay] = useState('');
   const [poAmount, setPoAmount] = useState('');
   const [poNatureId, setPoNatureId] = useState('');
   const [poDesc, setPoDesc] = useState('');
   const [poEmployee, setPoEmployee] = useState('');
   const [poReceipt, setPoReceipt] = useState('');
+  // Receipt / small bill scanned for the paid out (attached to it after saving).
+  const [poReceiptFile, setPoReceiptFile] = useState<File | null>(null);
+  const [poScan, setPoScan] = useState<any>(null);
+  const [poScanning, setPoScanning] = useState(false);
   const [poFilterType, setPoFilterType] = useState('ALL');
 
-  // Legacy Paid-Out Import Modal (FR-1.27)
+  // Legacy Paid-Out Import Modal 
   const [showLegacyModal, setShowLegacyModal] = useState(false);
   const [legacyText, setLegacyText] = useState(
     '2026-10-30 | 75.00 | Lawn care mowing | Frontage grass trim\n2026-10-31 | 120.00 | Advance pay | Advance for Maria G.\n2026-11-01 | 48.25 | HEB Food grocery | Lemons and sour cream',
@@ -118,6 +208,8 @@ export default function PortalPage() {
 
   // Paid-In Form
   const [piDate, setPiDate] = useState('');
+  // Only entered/required when piDate falls on the week's closing day (see weekEndDayStr).
+  const [piTimeOfDay, setPiTimeOfDay] = useState('');
   const [piAmount, setPiAmount] = useState('');
   const [piNatureId, setPiNatureId] = useState('');
   const [piDesc, setPiDesc] = useState('');
@@ -132,10 +224,10 @@ export default function PortalPage() {
   // Tab 3: 52-Week Summary & Monthly View
   const [summarySubView, setSummarySubView] = useState<'WEEKLY_52' | 'MONTHLY'>('WEEKLY_52');
   const [yearlySummary, setYearlySummary] = useState<any[]>([]);
-  const [selectedMonth, setSelectedMonth] = useState<number>(11);
+  const [selectedMonth, setSelectedMonth] = useState<number>(new Date().getMonth() + 1);
   const [monthlyData, setMonthlyData] = useState<any>(null);
 
-  // Tab 4: Expenses (FR-1.23, FR-1.24)
+  // Tab 4: Expenses 
   const [expenses, setExpenses] = useState<any[]>([]);
   const [expVendor, setExpVendor] = useState('');
   const [expCategory, setExpCategory] = useState('Supplies and Maintenance');
@@ -149,7 +241,7 @@ export default function PortalPage() {
   const [bookModalExpId, setBookModalExpId] = useState<string | null>(null);
   const [bookGlCode, setBookGlCode] = useState('6120 - Repairs & Maintenance');
 
-  // Tab 5: Memos (FR-1.25)
+  // Tab 5: Memos 
   const [memos, setMemos] = useState<any[]>([]);
   const [memoTitle, setMemoTitle] = useState('');
   const [memoBody, setMemoBody] = useState('');
@@ -167,6 +259,8 @@ export default function PortalPage() {
   const [assignRole, setAssignRole] = useState('GM');
   const [assignStartOn, setAssignStartOn] = useState('');
   const [assignEndOn, setAssignEndOn] = useState('');
+  const [showCreateUser, setShowCreateUser] = useState(false);
+  const [newUser, setNewUser] = useState({ name: '', email: '', password: '', role: 'GM', storeIds: [] as string[] });
 
   function showMessage(type: 'ok' | 'err', text: string) {
     setToast({ type, text });
@@ -178,8 +272,40 @@ export default function PortalPage() {
       router.push('/');
       return;
     }
+    const fromUrl = new URLSearchParams(window.location.search).get('tab')?.toUpperCase() as TabKey | undefined;
+    if (fromUrl && ALL_TABS.includes(fromUrl)) setActiveTab(fromUrl);
+    const onPop = () => {
+      const t = new URLSearchParams(window.location.search).get('tab')?.toUpperCase() as TabKey | undefined;
+      setActiveTab(t && ALL_TABS.includes(t) ? t : 'DASHBOARD');
+    };
+    window.addEventListener('popstate', onPop);
     loadInitialBootstrap();
+    return () => window.removeEventListener('popstate', onPop);
   }, []);
+
+  function goToTab(tab: TabKey) {
+    setActiveTab(tab);
+    const url = new URL(window.location.href);
+    if (url.searchParams.get('tab') !== tab) {
+      url.searchParams.set('tab', tab);
+      window.history.pushState({}, '', url.toString());
+    }
+  }
+
+  /** Follow a notification/deep link such as "/portal?tab=APPROVALS". */
+  function navigateTo(link: string) {
+    const url = new URL(link, window.location.origin);
+    const t = url.searchParams.get('tab')?.toUpperCase() as TabKey | undefined;
+    if (url.pathname.startsWith('/portal') && t && ALL_TABS.includes(t)) goToTab(t);
+    else router.push(link);
+  }
+
+  /** Admin overrides (visible/hidden, relabeled) for the Dashboard's module cards — re-fetched after an admin saves a change so it takes effect without a reload. */
+  function loadDashboardCards() {
+    apiFetch('/master-data/dashboard-cards')
+      .then((rows: any[]) => setCardConfig(rows || []))
+      .catch(() => undefined);
+  }
 
   async function loadInitialBootstrap() {
     try {
@@ -187,7 +313,7 @@ export default function PortalPage() {
         apiFetch('/auth/me'),
         apiFetch('/master/stores'),
         apiFetch('/master/entities'),
-        apiFetch('/master/weeks?year=2026'),
+        apiFetch(`/master/weeks?year=${PORTAL_YEAR}`),
         apiFetch('/master/natures'),
       ]);
       setUser(me);
@@ -196,6 +322,15 @@ export default function PortalPage() {
       setWeeks(weeksList);
       setPaidOutNatures(natures.paidOutNatures || []);
       setPaidInNatures(natures.paidInNatures || []);
+      apiFetch('/master-data/expense-categories')
+        .then((cats: any[]) => {
+          if (cats.length) {
+            setExpenseCategories(cats.map((c) => c.name));
+            setExpCategory(cats[0].name);
+          }
+        })
+        .catch(() => undefined);
+      loadDashboardCards();
 
       if (natures.paidOutNatures?.length > 0) {
         setPoNatureId(natures.paidOutNatures[0].id);
@@ -207,7 +342,11 @@ export default function PortalPage() {
       const defaultStore = storesList[0]?.id || '';
       setSelectedStoreId(defaultStore);
 
-      const week45 = weeksList.find((w: any) => w.weekNo === 45) || weeksList[0];
+      const nowMs = Date.now();
+      const week45 =
+        weeksList.find((w: any) => new Date(w.startsAt).getTime() <= nowMs && nowMs < new Date(w.endsAt).getTime()) ||
+        weeksList.find((w: any) => w.weekNo === 45) ||
+        weeksList[0];
       if (week45) {
         setSelectedWeekId(week45.id);
         const defaultDate = new Date(new Date(week45.startsAt).getTime() + 24 * 60 * 60 * 1000)
@@ -288,11 +427,11 @@ export default function PortalPage() {
       const data = await apiFetch(`/recaps/store/${storeId}/week/${weekId}`);
       setRecap(data);
       setRecapInputs({
-        netSale: String(data.netSale ?? 0),
-        laborSystem: String(data.laborSystem ?? 0),
-        mclaneTotal: String(data.mclaneTotal ?? 0),
-        mclaneFood: String(data.mclaneFood ?? 0),
-        produce: String(data.produce ?? 0),
+        netSale: data.netSale ? String(data.netSale) : '',
+        laborSystem: data.laborSystem ? String(data.laborSystem) : '',
+        mclaneTotal: data.mclaneTotal ? String(data.mclaneTotal) : '',
+        mclaneFood: data.mclaneFood ? String(data.mclaneFood) : '',
+        produce: data.produce ? String(data.produce) : '',
         notes: data.notes || '',
       });
       if (data.week?.startsAt) {
@@ -332,8 +471,56 @@ export default function PortalPage() {
     }
   }
 
+  /** Read a receipt photo / PDF and pre-fill the paid-out form. */
+  async function handleScanReceipt(file: File | undefined) {
+    if (!file) return;
+    if (file.size > 10 * 1024 * 1024) {
+      showMessage('err', 'Receipts must be 10 MB or smaller.');
+      return;
+    }
+    setPoReceiptFile(file);
+    setPoReceipt(file.name);
+    setPoScan(null);
+    setPoScanning(true);
+    try {
+      const r = await apiUpload('/receipts/scan', file);
+      setPoScan(r);
+      if (r.total) setPoAmount(String(r.total));
+      const week = weeks.find((w: any) => w.id === selectedWeekId);
+      if (r.date && week) {
+        const start = String(week.startsAt).slice(0, 10);
+        const end = String(week.endsAt).slice(0, 10);
+        if (r.date >= start && r.date <= end) setPoDate(r.date);
+      }
+      const parts = [r.merchant, r.items?.length ? r.items.slice(0, 3).map((i: any) => i.description).join(', ') : null]
+        .filter(Boolean)
+        .join(' - ');
+      if (parts) setPoDesc(`${parts}${r.receiptNo ? ` (#${r.receiptNo})` : ''}`.slice(0, 180));
+      if (r.suggestedNatureId) setPoNatureId(r.suggestedNatureId);
+      showMessage(
+        'ok',
+        `Receipt read${r.source === 'OCR' ? ` (photo, ${r.ocrConfidence ?? '?'}% confidence)` : ''}. Check the details, then click Add.`,
+      );
+    } catch (err: any) {
+      showMessage('err', `${err.message} The file will still be attached when you add the paid out.`);
+    } finally {
+      setPoScanning(false);
+    }
+  }
+
   async function handleAddPaidOut(e: React.FormEvent) {
     e.preventDefault();
+    if (poDate === weekEndDayStr) {
+      if (!poTimeOfDay) {
+        showMessage('err', 'Enter the time of the paid out — the week closes at 7:00 AM that day.');
+        return;
+      }
+      if (poTimeOfDay > WEEK_CLOSE_TIME) {
+        showMessage('err', 'Paid out was done after 7:am so this paidout belongs to next week');
+        return;
+      }
+    }
+    const beforeIds = new Set((recap?.paidOuts || []).map((p: any) => p.id));
     try {
       const updated = await apiFetch(
         `/recaps/store/${selectedStoreId}/week/${selectedWeekId}/paid-outs`,
@@ -341,6 +528,7 @@ export default function PortalPage() {
           method: 'POST',
           body: JSON.stringify({
             date: poDate,
+            timeOfDay: poDate === weekEndDayStr ? poTimeOfDay : undefined,
             amount: Number(poAmount),
             natureId: poNatureId,
             description: poDesc,
@@ -350,11 +538,26 @@ export default function PortalPage() {
         },
       );
       setRecap(updated);
+      const created = (updated.paidOuts || []).find((p: any) => !beforeIds.has(p.id));
+      if (created && poReceiptFile) {
+        try {
+          await apiUpload(`/attachments/PAID_OUT/${created.id}`, poReceiptFile);
+          await loadRecap(selectedStoreId, selectedWeekId);
+        } catch (upErr: any) {
+          showMessage('err', `Paid out saved, but the receipt could not be attached: ${upErr.message}`);
+        }
+      }
       setPoAmount('');
       setPoDesc('');
       setPoEmployee('');
       setPoReceipt('');
-      showMessage('ok', 'Paid Out logged and routed through approval rules.');
+      setPoReceiptFile(null);
+      setPoScan(null);
+      setPoTimeOfDay('');
+      showMessage(
+        'ok',
+        `Paid Out logged and routed through approval rules${created && poReceiptFile ? ' (receipt attached)' : ''}.`,
+      );
     } catch (err: any) {
       showMessage('err', err.message);
     }
@@ -408,7 +611,7 @@ export default function PortalPage() {
       );
       setRecap(res.recap);
       setShowLegacyModal(false);
-      showMessage('ok', `Imported and mapped ${res.importedCount} legacy paid-out records (FR-1.27).`);
+      showMessage('ok', `Imported and mapped ${res.importedCount} legacy paid-out records.`);
     } catch (err: any) {
       showMessage('err', err.message);
     }
@@ -416,6 +619,16 @@ export default function PortalPage() {
 
   async function handleAddPaidIn(e: React.FormEvent) {
     e.preventDefault();
+    if (piDate === weekEndDayStr) {
+      if (!piTimeOfDay) {
+        showMessage('err', 'Enter the time of the paid in — the week closes at 7:00 AM that day.');
+        return;
+      }
+      if (piTimeOfDay > WEEK_CLOSE_TIME) {
+        showMessage('err', 'Paid in was done after 7:am so this paid in belongs to next week');
+        return;
+      }
+    }
     try {
       const updated = await apiFetch(
         `/recaps/store/${selectedStoreId}/week/${selectedWeekId}/paid-ins`,
@@ -423,6 +636,7 @@ export default function PortalPage() {
           method: 'POST',
           body: JSON.stringify({
             date: piDate,
+            timeOfDay: piDate === weekEndDayStr ? piTimeOfDay : undefined,
             amount: Number(piAmount),
             natureId: piNatureId,
             description: piDesc,
@@ -434,7 +648,38 @@ export default function PortalPage() {
       setPiAmount('');
       setPiDesc('');
       setPiNotes('');
+      setPiTimeOfDay('');
       showMessage('ok', 'Paid In logged and food cost credits updated.');
+    } catch (err: any) {
+      showMessage('err', err.message);
+    }
+  }
+
+  async function handleVoidPaidOut(id: string) {
+    const reason = await reasonPrompt.ask('Void paid out');
+    if (!reason) return;
+    try {
+      const updated = await apiFetch(`/recaps/paid-outs/${id}/void`, {
+        method: 'POST',
+        body: JSON.stringify({ reason }),
+      });
+      setRecap(updated);
+      showMessage('ok', 'Paid out voided. It stays on record but no longer counts.');
+    } catch (err: any) {
+      showMessage('err', err.message);
+    }
+  }
+
+  async function handleVoidPaidIn(id: string) {
+    const reason = await reasonPrompt.ask('Void paid in');
+    if (!reason) return;
+    try {
+      const updated = await apiFetch(`/recaps/paid-ins/${id}/void`, {
+        method: 'POST',
+        body: JSON.stringify({ reason }),
+      });
+      setRecap(updated);
+      showMessage('ok', 'Paid in voided.');
     } catch (err: any) {
       showMessage('err', err.message);
     }
@@ -500,7 +745,7 @@ export default function PortalPage() {
       setRecap(updated);
       setShowReopenModal(false);
       setReopenReason('');
-      showMessage('ok', `Week status updated via ${action} (FR-1.12).`);
+      showMessage('ok', `Week status updated via ${action}.`);
     } catch (err: any) {
       showMessage('err', err.message);
     }
@@ -555,7 +800,7 @@ export default function PortalPage() {
 
   async function loadYearlySummary(storeId: string) {
     try {
-      const data = await apiFetch(`/recaps/store/${storeId}/summary?year=2026`);
+      const data = await apiFetch(`/recaps/store/${storeId}/summary?year=${PORTAL_YEAR}`);
       setYearlySummary(data);
     } catch (err: any) {
       showMessage('err', err.message);
@@ -564,7 +809,7 @@ export default function PortalPage() {
 
   async function loadMonthlyView(storeId: string, month: number) {
     try {
-      const data = await apiFetch(`/recaps/store/${storeId}/monthly?year=2026&month=${month}`);
+      const data = await apiFetch(`/recaps/store/${storeId}/monthly?year=${PORTAL_YEAR}&month=${month}`);
       setMonthlyData(data);
     } catch (err: any) {
       showMessage('err', err.message);
@@ -601,7 +846,7 @@ export default function PortalPage() {
       setExpInvoice('');
       setExpReceipt('');
       await loadExpenses();
-      showMessage('ok', 'Expense request submitted and routed per FR-1.11 & FR-1.24.');
+      showMessage('ok', 'Expense request submitted and routed for approval.');
     } catch (err: any) {
       showMessage('err', err.message);
     }
@@ -678,7 +923,7 @@ export default function PortalPage() {
       setMemoTitle('');
       setMemoBody('');
       await loadMemos();
-      showMessage('ok', 'Staff memo published to stores (FR-1.25).');
+      showMessage('ok', 'Staff memo published to stores.');
     } catch (err: any) {
       showMessage('err', err.message);
     }
@@ -736,6 +981,29 @@ export default function PortalPage() {
     }
   }
 
+  async function handleCreateUser(e: React.FormEvent) {
+    e.preventDefault();
+    try {
+      await apiFetch('/auth/users', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: newUser.name,
+          email: newUser.email,
+          password: newUser.password,
+          role: newUser.role,
+          storeIds: newUser.storeIds,
+          homeStoreId: newUser.storeIds[0],
+        }),
+      });
+      await loadAdminData();
+      showMessage('ok', `User ${newUser.name} created.`);
+      setNewUser({ name: '', email: '', password: '', role: 'GM', storeIds: [] });
+      setShowCreateUser(false);
+    } catch (err: any) {
+      showMessage('err', err.message);
+    }
+  }
+
   async function handleAssignStoreRole(e: React.FormEvent) {
     e.preventDefault();
     try {
@@ -763,7 +1031,7 @@ export default function PortalPage() {
         body: JSON.stringify({ delegateId: delegateId || null }),
       });
       await loadAdminData();
-      showMessage('ok', 'Out-of-office approval delegate updated (FR-1.24).');
+      showMessage('ok', 'Out-of-office approval delegate updated.');
     } catch (err: any) {
       showMessage('err', err.message);
     }
@@ -773,6 +1041,14 @@ export default function PortalPage() {
   const filteredPaidOuts = (recap?.paidOuts || []).filter((p: any) =>
     poFilterType === 'ALL' ? true : p.entryType === poFilterType,
   );
+
+  // The Denny's week runs Thursday 7:00 AM to the next Thursday 7:00 AM, so the
+  // closing calendar day (weekEndDay) is a "plus one" day shared with next week —
+  // paid out/in entries dated that day need a time to tell which week they belong to.
+  const selectedWeek = weeks.find((w: any) => w.id === selectedWeekId);
+  const weekStartDayStr = selectedWeek ? String(selectedWeek.startsAt).slice(0, 10) : undefined;
+  const weekEndDayStr = selectedWeek ? String(selectedWeek.endsAt).slice(0, 10) : undefined;
+  const WEEK_CLOSE_TIME = '07:00';
 
   return (
     <div className="min-h-screen flex flex-col bg-slate-100 text-slate-900">
@@ -832,7 +1108,7 @@ export default function PortalPage() {
               ))}
             </select>
 
-            {/* Denny's Week Selector (FR-1.04) */}
+            {/* Denny's Week Selector */}
             <select
               value={selectedWeekId}
               onChange={(e) => setSelectedWeekId(e.target.value)}
@@ -844,6 +1120,18 @@ export default function PortalPage() {
                 </option>
               ))}
             </select>
+
+            {activeTab !== 'DASHBOARD' && (
+              <button
+                onClick={() => goToTab('DASHBOARD')}
+                className="text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-amber-300 flex items-center gap-1 font-semibold"
+                title="Back to Dashboard"
+              >
+                <LayoutDashboard className="w-3.5 h-3.5" /> Dashboard
+              </button>
+            )}
+
+            <NotificationBell onNavigate={navigateTo} />
 
             {/* NFR-U2: English / Spanish Toggle */}
             <button
@@ -861,7 +1149,7 @@ export default function PortalPage() {
               }}
               className="text-xs px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-white font-semibold flex items-center gap-1"
             >
-              <LogOut className="w-3.5 h-3.5" /> Exit
+              <LogOut className="w-3.5 h-3.5" /> Sign out
             </button>
           </div>
         </div>
@@ -887,154 +1175,55 @@ export default function PortalPage() {
         </div>
       )}
 
-      {/* Workspace Body: Left Sidebar Navigation Menu + Main Content on Right */}
-      <div className="flex-1 flex flex-col lg:flex-row w-full">
-        {/* Left Sidebar Navigation */}
-        <aside className="no-print w-full lg:w-72 shrink-0 bg-slate-900 text-white border-b lg:border-b-0 lg:border-r border-slate-800 lg:sticky lg:top-[61px] lg:h-[calc(100vh-61px)] overflow-y-auto flex flex-col justify-between">
-          <div className="p-3 space-y-1">
-            <div className="px-3 py-2 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
-              {lang === 'ES' ? 'Módulos de Operación (Fases 1–5)' : 'Operations Modules (Phases 1–5)'}
-            </div>
-            {[
-              {
-                key: 'DASHBOARD' as TabKey,
-                label: lang === 'ES' ? '1. Panel Multi-Tienda' : '1. Portfolio Dashboard',
-                badge: 'Phase 1',
-                icon: LayoutDashboard,
-              },
-              {
-                key: 'RECAP' as TabKey,
-                label: lang === 'ES' ? '2. Reporte Semanal' : '2. Weekly Recap Workbook',
-                badge: 'Phase 1',
-                icon: FileSpreadsheet,
-              },
-              {
-                key: 'INVENTORY' as TabKey,
-                label:
-                  lang === 'ES'
-                    ? '3. Inventario y Costo de Alimentos'
-                    : '3. Inventory & Food Cost',
-                badge: 'Phase 2',
-                icon: Package,
-              },
-              {
-                key: 'PAYROLL' as TabKey,
-                label:
-                  lang === 'ES'
-                    ? '4. Nómina, Propinas y RRHH'
-                    : '4. Payroll, Tip Audit & HR',
-                badge: 'Phase 3',
-                icon: Users,
-              },
-              {
-                key: 'FINANCIALS' as TabKey,
-                label:
-                  lang === 'ES'
-                    ? '5. Ventas DSR, 3PD, DFO y P&L'
-                    : '5. DSR, 3PD, DFO & Entity P&L',
-                badge: 'Phase 4',
-                icon: Landmark,
-              },
-              {
-                key: 'PERFORMANCE' as TabKey,
-                label:
-                  lang === 'ES'
-                    ? '6. KPIs, Auditorías, Equipos y M&A'
-                    : '6. Brand KPIs, Facilities & Growth',
-                badge: 'Phase 5',
-                icon: Award,
-              },
-              {
-                key: 'SUMMARY' as TabKey,
-                label: lang === 'ES' ? '7. Resumen 52 Semanas / Mes' : '7. 52-Week & Monthly View',
-                badge: 'Phase 1',
-                icon: CalendarRange,
-              },
-              {
-                key: 'EXPENSES' as TabKey,
-                label: lang === 'ES' ? '8. Solicitudes de Gastos' : '8. Expense Approvals',
-                badge: 'Phase 1',
-                icon: Receipt,
-              },
-              {
-                key: 'MEMOS' as TabKey,
-                label: lang === 'ES' ? '9. Memorandos de Personal' : '9. Staff Memos',
-                badge: 'Phase 1',
-                icon: Megaphone,
-              },
-              {
-                key: 'ADMIN' as TabKey,
-                label:
-                  lang === 'ES' ? '10. Tiendas, Usuarios y Auditoría' : '10. Stores, Users & Audit',
-                badge: 'Admin',
-                icon: Settings,
-              },
-            ].map((tab) => {
-              const Icon = tab.icon;
-              const active = activeTab === tab.key;
-              return (
-                <button
-                  key={tab.key}
-                  onClick={() => setActiveTab(tab.key)}
-                  className={`w-full px-3 py-2.5 rounded-xl text-xs font-bold flex items-center justify-between gap-2 text-left transition ${
-                    active
-                      ? 'bg-amber-400 text-slate-950 shadow-sm'
-                      : 'text-slate-300 hover:text-white hover:bg-slate-800/70'
-                  }`}
-                >
-                  <span className="flex items-center gap-2.5 truncate">
-                    <Icon
-                      className={`w-4 h-4 shrink-0 ${
-                        active ? 'text-red-700' : 'text-amber-400/80'
-                      }`}
-                    />
-                    <span className="truncate">{tab.label}</span>
-                  </span>
-                  <span
-                    className={`text-[10px] px-1.5 py-0.5 rounded font-extrabold shrink-0 ${
-                      active
-                        ? 'bg-slate-900/15 text-slate-950'
-                        : 'bg-slate-800 text-slate-400'
-                    }`}
-                  >
-                    {tab.badge}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Active Context Card at Bottom of Left Sidebar */}
-          <div className="p-3 m-3 rounded-xl bg-slate-800/80 border border-slate-700/80 text-[11px] text-slate-300 space-y-1">
-            <div className="font-bold text-amber-300 uppercase tracking-wider text-[10px]">
-              Active Store Context
-            </div>
-            <div className="font-semibold text-white truncate">
-              {stores.find((s) => s.id === selectedStoreId)?.name || 'Select Store'}
-            </div>
-            <div className="text-slate-400 truncate">
-              Entity:{' '}
-              {stores.find((s) => s.id === selectedStoreId)?.entity?.legalName || '—'} (
-              {stores.find((s) => s.id === selectedStoreId)?.entity?.adpCompanyCode || '—'})
-            </div>
-          </div>
-        </aside>
-
-        {/* Main Content Container */}
-        <main className="flex-1 min-w-0 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+      {/* Main Content Container — the Dashboard tab's own card grid (below) is now the primary way to reach every other module; no more persistent sidebar. */}
+      <main className="flex-1 min-w-0 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
         {/* ================================================================= */}
-        {/* TAB 1: PORTFOLIO DASHBOARD (FR-1.15 & FR-1.18)                    */}
+        {/* TAB 1: PORTFOLIO DASHBOARD                                        */}
         {/* ================================================================= */}
         {activeTab === 'DASHBOARD' && dashboardData && (
           <div className="space-y-6">
-            {/* Reminder Banner (FR-1.18) */}
+            {can(user, 'dashboardcards.manage') && (
+              <div className="flex justify-end">
+                <button
+                  onClick={() => {
+                    setAdminSection('CARDS');
+                    goToTab('ADMIN');
+                  }}
+                  className="text-xs px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 font-bold flex items-center gap-1.5"
+                >
+                  <Settings className="w-3.5 h-3.5" /> Manage Cards
+                </button>
+              </div>
+            )}
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+              {MODULE_CATALOG.filter((m) => m.show(user)).map((m) => {
+                const cfg = cardConfig.find((c) => c.key === m.key);
+                if (cfg?.active === false) return null;
+                const Icon = m.icon;
+                return (
+                  <button
+                    key={m.key}
+                    onClick={() => goToTab(m.key)}
+                    className="text-left bg-white p-4 rounded-2xl border border-slate-200 shadow-sm hover:shadow-md hover:border-amber-300 transition flex items-start gap-3"
+                  >
+                    <Icon className="w-6 h-6 text-amber-500 shrink-0 mt-0.5" />
+                    <div>
+                      <div className="font-bold text-sm text-slate-900">{cfg?.label || (lang === 'ES' ? m.es : m.en)}</div>
+                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 font-semibold">{m.badge}</span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Reminder Banner */}
             {dashboardData.portfolioTotals.openStoresCount > 0 && (
               <div className="p-4 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="flex items-start gap-3">
                   <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
                   <div className="text-xs">
                     <strong className="font-bold">
-                      Weekly Submission Reminder (FR-1.18):
+                      Weekly Submission Reminder:
                     </strong>{' '}
                     {dashboardData.portfolioTotals.openStoresCount} store(s) are still in{' '}
                     <span className="underline font-bold">DRAFT</span> status for{' '}
@@ -1092,12 +1281,12 @@ export default function PortalPage() {
               </div>
             </div>
 
-            {/* Side-by-Side Store Comparison Table (FR-1.15) */}
+            {/* Side-by-Side Store Comparison Table */}
             <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
               <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
                 <div>
                   <h2 className="font-bold text-base text-slate-900">
-                    All Stores Side-by-Side Comparison (FR-1.15)
+                    All Stores Side-by-Side Comparison 
                   </h2>
                   <p className="text-xs text-slate-500">
                     Flags automatically highlight stores exceeding Target Labor % or Target Food
@@ -1206,7 +1395,7 @@ export default function PortalPage() {
                             <button
                               onClick={() => {
                                 setSelectedStoreId(row.store.id);
-                                setActiveTab('RECAP');
+                                goToTab('RECAP');
                               }}
                               className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs"
                             >
@@ -1224,11 +1413,11 @@ export default function PortalPage() {
         )}
 
         {/* ================================================================= */}
-        {/* TAB 2: WEEKLY RECAP WORKBOOK (FR-1.05 to FR-1.12, FR-1.27, NFR-U1) */}
+        {/* TAB 2: WEEKLY RECAP WORKBOOK (to, NFR-U1) */}
         {/* ================================================================= */}
         {activeTab === 'RECAP' && recap && (
           <div className="space-y-6">
-            {/* Recap Header & Status Workflow Bar (FR-1.12 & FR-1.17) */}
+            {/* Recap Header & Status Workflow Bar */}
             <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-4">
               <div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -1314,9 +1503,9 @@ export default function PortalPage() {
               </div>
             </div>
 
-            {/* Top Grid: Yellow-Cell Entry Inputs (FR-1.05 & NFR-U1) + Auto-Calculated Summary (FR-1.06) */}
+            {/* Top Grid: Yellow-Cell Entry Inputs (NFR-U1) + Auto-Calculated Summary */}
             <div className="grid lg:grid-cols-12 gap-6">
-              {/* Left: Editable Yellow-Cell Inputs (FR-1.05, NFR-U1) */}
+              {/* Left: Editable Yellow-Cell Inputs (NFR-U1) */}
               <form
                 onSubmit={handleSaveRecapInputs}
                 className="lg:col-span-5 bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4"
@@ -1324,8 +1513,8 @@ export default function PortalPage() {
                 <div className="border-b border-slate-100 pb-3">
                   <h3 className="font-bold text-sm text-slate-900">
                     {lang === 'ES'
-                      ? 'Entradas Semanales (Celdas Amarillas - FR-1.05)'
-                      : 'Weekly Recap Inputs (Yellow Entry Cells - FR-1.05)'}
+                      ? 'Entradas Semanales (Celdas Amarillas)'
+                      : 'Weekly Recap Inputs (Yellow Entry Cells)'}
                   </h3>
                   <p className="text-xs text-slate-500 mt-0.5">
                     {lang === 'ES'
@@ -1339,16 +1528,22 @@ export default function PortalPage() {
                     <label className="block text-xs font-bold text-slate-700 mb-1">
                       {lang === 'ES' ? 'Venta Neta Semanal ($)' : 'Net Sale ($)'}
                     </label>
-                    <input
-                      type="number"
-                      step="0.01"
-                      disabled={recap.status === 'LOCKED'}
-                      value={recapInputs.netSale}
-                      onChange={(e) =>
-                        setRecapInputs({ ...recapInputs, netSale: e.target.value })
-                      }
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-amber-50 border-2 border-amber-300 focus:border-amber-500 font-bold text-base text-slate-900"
-                    />
+                    <div className="relative">
+                      <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 font-bold text-base text-slate-500">
+                        $
+                      </span>
+                      <input
+                        type="number"
+                        step="0.01"
+                        disabled={recap.status === 'LOCKED'}
+                        placeholder="0.00"
+                        value={recapInputs.netSale}
+                        onChange={(e) =>
+                          setRecapInputs({ ...recapInputs, netSale: e.target.value })
+                        }
+                        className="w-full pl-7 pr-3.5 py-2.5 rounded-xl bg-amber-50 border-2 border-amber-300 focus:border-amber-500 font-bold text-base text-slate-900"
+                      />
+                    </div>
                     <span className="text-[11px] text-slate-500">
                       Adjusted Net Sales from DSR for the Thursday 7am–Thursday 7am week.
                     </span>
@@ -1360,16 +1555,22 @@ export default function PortalPage() {
                         ? 'Mano de Obra en Sistema ($)'
                         : 'Weekly Labor $ (In System)'}
                     </label>
-                    <input
-                      type="number"
-                      step="0.01"
-                      disabled={recap.status === 'LOCKED'}
-                      value={recapInputs.laborSystem}
-                      onChange={(e) =>
-                        setRecapInputs({ ...recapInputs, laborSystem: e.target.value })
-                      }
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-amber-50 border-2 border-amber-300 focus:border-amber-500 font-bold text-base text-slate-900"
-                    />
+                    <div className="relative">
+                      <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 font-bold text-base text-slate-500">
+                        $
+                      </span>
+                      <input
+                        type="number"
+                        step="0.01"
+                        disabled={recap.status === 'LOCKED'}
+                        placeholder="0.00"
+                        value={recapInputs.laborSystem}
+                        onChange={(e) =>
+                          setRecapInputs({ ...recapInputs, laborSystem: e.target.value })
+                        }
+                        className="w-full pl-7 pr-3.5 py-2.5 rounded-xl bg-amber-50 border-2 border-amber-300 focus:border-amber-500 font-bold text-base text-slate-900"
+                      />
+                    </div>
                     <span className="text-[11px] text-slate-500">
                       System payroll labor before adding Cash Paid Labor paid outs.
                     </span>
@@ -1380,31 +1581,43 @@ export default function PortalPage() {
                       <label className="block text-xs font-bold text-slate-700 mb-1">
                         McLane Total Order ($)
                       </label>
-                      <input
-                        type="number"
-                        step="0.01"
-                        disabled={recap.status === 'LOCKED'}
-                        value={recapInputs.mclaneTotal}
-                        onChange={(e) =>
-                          setRecapInputs({ ...recapInputs, mclaneTotal: e.target.value })
-                        }
-                        className="w-full px-3 py-2.5 rounded-xl bg-amber-50 border-2 border-amber-300 focus:border-amber-500 font-bold text-sm text-slate-900"
-                      />
+                      <div className="relative">
+                        <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 font-bold text-sm text-slate-500">
+                          $
+                        </span>
+                        <input
+                          type="number"
+                          step="0.01"
+                          disabled={recap.status === 'LOCKED'}
+                          placeholder="0.00"
+                          value={recapInputs.mclaneTotal}
+                          onChange={(e) =>
+                            setRecapInputs({ ...recapInputs, mclaneTotal: e.target.value })
+                          }
+                          className="w-full pl-6 pr-3 py-2.5 rounded-xl bg-amber-50 border-2 border-amber-300 focus:border-amber-500 font-bold text-sm text-slate-900"
+                        />
+                      </div>
                     </div>
                     <div>
                       <label className="block text-xs font-bold text-slate-700 mb-1">
                         McLane Food ($)
                       </label>
-                      <input
-                        type="number"
-                        step="0.01"
-                        disabled={recap.status === 'LOCKED'}
-                        value={recapInputs.mclaneFood}
-                        onChange={(e) =>
-                          setRecapInputs({ ...recapInputs, mclaneFood: e.target.value })
-                        }
-                        className="w-full px-3 py-2.5 rounded-xl bg-amber-50 border-2 border-amber-300 focus:border-amber-500 font-bold text-sm text-slate-900"
-                      />
+                      <div className="relative">
+                        <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 font-bold text-sm text-slate-500">
+                          $
+                        </span>
+                        <input
+                          type="number"
+                          step="0.01"
+                          disabled={recap.status === 'LOCKED'}
+                          placeholder="0.00"
+                          value={recapInputs.mclaneFood}
+                          onChange={(e) =>
+                            setRecapInputs({ ...recapInputs, mclaneFood: e.target.value })
+                          }
+                          className="w-full pl-6 pr-3 py-2.5 rounded-xl bg-amber-50 border-2 border-amber-300 focus:border-amber-500 font-bold text-sm text-slate-900"
+                        />
+                      </div>
                     </div>
                   </div>
 
@@ -1412,16 +1625,22 @@ export default function PortalPage() {
                     <label className="block text-xs font-bold text-slate-700 mb-1">
                       {lang === 'ES' ? 'Orden de Produce ($)' : 'Produce Order ($)'}
                     </label>
-                    <input
-                      type="number"
-                      step="0.01"
-                      disabled={recap.status === 'LOCKED'}
-                      value={recapInputs.produce}
-                      onChange={(e) =>
-                        setRecapInputs({ ...recapInputs, produce: e.target.value })
-                      }
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-amber-50 border-2 border-amber-300 focus:border-amber-500 font-bold text-base text-slate-900"
-                    />
+                    <div className="relative">
+                      <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 font-bold text-base text-slate-500">
+                        $
+                      </span>
+                      <input
+                        type="number"
+                        step="0.01"
+                        disabled={recap.status === 'LOCKED'}
+                        placeholder="0.00"
+                        value={recapInputs.produce}
+                        onChange={(e) =>
+                          setRecapInputs({ ...recapInputs, produce: e.target.value })
+                        }
+                        className="w-full pl-7 pr-3.5 py-2.5 rounded-xl bg-amber-50 border-2 border-amber-300 focus:border-amber-500 font-bold text-base text-slate-900"
+                      />
+                    </div>
                     <span className="text-[11px] text-slate-500">
                       Brothers Produce &amp; local produce invoices for the week.
                     </span>
@@ -1440,12 +1659,12 @@ export default function PortalPage() {
                 )}
               </form>
 
-              {/* Right: Automatic Calculation Sheet (FR-1.06 & Section 13.3) */}
+              {/* Right: Automatic Calculation Sheet (Section 13.3) */}
               <div className="lg:col-span-7 bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
                 <div className="border-b border-slate-100 pb-3 flex items-center justify-between">
                   <div>
                     <h3 className="font-bold text-sm text-slate-900">
-                      Automatic Weekly Recap Calculations (FR-1.06)
+                      Automatic Weekly Recap Calculations 
                     </h3>
                     <p className="text-xs text-slate-500">
                       Weekly Food Cost = McLane Food + Produce + Cash Paid Out (Food) − McLane Paid
@@ -1567,17 +1786,18 @@ export default function PortalPage() {
             </div>
 
             {/* ============================================================= */}
-            {/* PAID OUTS LOG & APPROVAL WORKFLOW (FR-1.07, FR-1.08, FR-1.11)  */}
+            {/* PAID OUTS LOG & APPROVAL WORKFLOW */}
             {/* ============================================================= */}
             <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 space-y-5">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
                 <div>
                   <h3 className="font-bold text-base text-slate-900">
-                    Paid Outs Log &amp; Approval Workflow (FR-1.07, FR-1.08, FR-1.11)
+                    Paid Outs Log &amp; Approval Workflow 
                   </h3>
                   <p className="text-xs text-slate-500">
                     Limits: GM up to $100 · Director of Operations $100.01–$1,000 · Owner above
-                    $1,000. Dates outside the selected week are rejected.
+                    $1,000. Dates outside the selected week are rejected; the closing day needs a
+                    time since the week ends at 7:00 AM.
                   </p>
                 </div>
                 <div className="no-print flex items-center gap-2">
@@ -1588,14 +1808,14 @@ export default function PortalPage() {
                   >
                     <option value="ALL">All Entry Types ({recap.paidOuts?.length || 0})</option>
                     <option value="MANUAL">Manual Portal Entries</option>
-                    <option value="LEGACY_IMPORT">Legacy Imported (FR-1.27)</option>
+                    <option value="LEGACY_IMPORT">Legacy Imported </option>
                   </select>
                   {recap.status !== 'LOCKED' && (
                     <button
                       onClick={() => setShowLegacyModal(true)}
                       className="text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-white font-semibold flex items-center gap-1"
                     >
-                      <Upload className="w-3.5 h-3.5" /> Import Legacy Paid-Outs (FR-1.27)
+                      <Upload className="w-3.5 h-3.5" /> Import Legacy Paid-Outs 
                     </button>
                   )}
                 </div>
@@ -1614,11 +1834,30 @@ export default function PortalPage() {
                     <input
                       type="date"
                       required
+                      min={weekStartDayStr}
+                      max={weekEndDayStr}
                       value={poDate}
-                      onChange={(e) => setPoDate(e.target.value)}
+                      onChange={(e) => {
+                        setPoDate(e.target.value);
+                        if (e.target.value !== weekEndDayStr) setPoTimeOfDay('');
+                      }}
                       className="w-full px-2.5 py-1.5 rounded-lg border border-amber-300 bg-white text-xs"
                     />
                   </div>
+                  {poDate === weekEndDayStr && (
+                    <div>
+                      <label className="block text-[11px] font-bold text-amber-700 mb-1">
+                        Time of Paid Out (week closes 7:00 AM)
+                      </label>
+                      <input
+                        type="time"
+                        required
+                        value={poTimeOfDay}
+                        onChange={(e) => setPoTimeOfDay(e.target.value)}
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-amber-400 bg-white text-xs"
+                      />
+                    </div>
+                  )}
                   <div>
                     <label className="block text-[11px] font-bold text-slate-700 mb-1">
                       Amount ($)
@@ -1676,17 +1915,27 @@ export default function PortalPage() {
                     />
                   </div>
                   <div className="flex items-end gap-2">
-                    <div className="flex-1">
+                    <div className="flex-1 min-w-0">
                       <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                        Receipt Photo Ref
+                        Receipt / Bill (photo or PDF)
                       </label>
-                      <input
-                        type="text"
-                        placeholder="receipt.jpg"
-                        value={poReceipt}
-                        onChange={(e) => setPoReceipt(e.target.value)}
-                        className="w-full px-2.5 py-1.5 rounded-lg border border-amber-300 bg-white text-xs"
-                      />
+                      <label
+                        className={`w-full px-2.5 py-1.5 rounded-lg border border-dashed border-amber-400 bg-white text-xs flex items-center gap-1.5 cursor-pointer hover:bg-amber-50 ${poScanning ? 'opacity-60' : ''}`}
+                        title="Scan a receipt to fill in the amount, date and description"
+                      >
+                        <Upload className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                        <span className="truncate">{poScanning ? 'Reading receipt...' : poReceipt || 'Scan receipt'}</span>
+                        <input
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp,application/pdf,.pdf,.jpg,.jpeg,.png,.webp"
+                          className="hidden"
+                          disabled={poScanning}
+                          onChange={(e) => {
+                            handleScanReceipt(e.target.files?.[0]);
+                            e.target.value = '';
+                          }}
+                        />
+                      </label>
                     </div>
                     <button
                       type="submit"
@@ -1695,6 +1944,9 @@ export default function PortalPage() {
                       <Plus className="w-3.5 h-3.5" /> Add
                     </button>
                   </div>
+                  {poScan && (
+                    <ScanSummary scan={poScan} week={weeks.find((w: any) => w.id === selectedWeekId)} fmt={fmtCurrency} />
+                  )}
                 </form>
               )}
 
@@ -1716,15 +1968,38 @@ export default function PortalPage() {
                   </thead>
                   <tbody className="divide-y divide-slate-200">
                     {filteredPaidOuts.map((po: any) => (
-                      <tr key={po.id} className="hover:bg-slate-50">
-                        <td className="py-2.5 px-3 whitespace-nowrap">{po.date?.slice(0, 10)}</td>
+                      <tr key={po.id} className={`hover:bg-slate-50 ${po.voidedAt ? 'opacity-60' : ''}`}>
+                        <td className="py-2.5 px-3 whitespace-nowrap">{fmtDate(po.date)}</td>
                         <td className="py-2.5 px-3 font-semibold text-slate-800">
                           {po.nature?.name}
                         </td>
-                        <td className="py-2.5 px-3">{po.description}</td>
+                        <td className="py-2.5 px-3">
+                          <span className={po.voidedAt ? 'line-through' : ''}>{po.description}</span>
+                          {po.voidedAt && (
+                            <div className="text-[10px] text-red-700 font-semibold">
+                              VOID — {po.voidReason} ({po.voidedBy?.name})
+                            </div>
+                          )}
+                        </td>
                         <td className="py-2.5 px-3">{po.employeeName || '—'}</td>
-                        <td className="py-2.5 px-3 text-slate-500">{po.receiptFileName || '—'}</td>
-                        <td className="py-2.5 px-3 text-right font-bold">
+                        <td className="py-2.5 px-3 text-slate-500">
+                          <button
+                            onClick={() =>
+                              setAttachTarget({
+                                type: 'PAID_OUT',
+                                id: po.id,
+                                title: `Receipts — ${po.nature?.name} ${fmtCurrency(po.amount)}`,
+                                readOnly: recap.status === 'LOCKED' || !!po.voidedAt,
+                              })
+                            }
+                            className="no-print inline-flex items-center gap-1 hover:text-slate-900"
+                            title="View or attach receipts"
+                          >
+                            <Paperclip className="w-3.5 h-3.5" />
+                            {po.receiptFileName || 'Attach'}
+                          </button>
+                        </td>
+                        <td className={`py-2.5 px-3 text-right font-bold ${po.voidedAt ? 'line-through' : ''}`}>
                           {fmtCurrency(po.amount)}
                         </td>
                         <td className="py-2.5 px-3">
@@ -1751,7 +2026,7 @@ export default function PortalPage() {
                           )}
                         </td>
                         <td className="py-2.5 px-3 text-right no-print space-x-1 whitespace-nowrap">
-                          {po.approvalStatus === 'PENDING' && (
+                          {po.approvalStatus === 'PENDING' && !po.voidedAt && (
                             <>
                               <button
                                 onClick={() => handleDecidePaidOut(po.id, 'APPROVED')}
@@ -1767,7 +2042,16 @@ export default function PortalPage() {
                               </button>
                             </>
                           )}
-                          {recap.status !== 'LOCKED' && (
+                          {recap.status !== 'LOCKED' && !po.voidedAt && (
+                            <button
+                              onClick={() => handleVoidPaidOut(po.id)}
+                              className="p-1 text-slate-400 hover:text-red-600"
+                              title="Void (keeps the record, removes it from totals)"
+                            >
+                              <Ban className="w-3.5 h-3.5 inline" />
+                            </button>
+                          )}
+                          {recap.status !== 'LOCKED' && po.approvalStatus !== 'APPROVED' && !po.voidedAt && (
                             <button
                               onClick={() => handleDeletePaidOut(po.id)}
                               className="p-1 text-slate-400 hover:text-red-600"
@@ -1784,15 +2068,33 @@ export default function PortalPage() {
               </div>
             </div>
 
+            {/* Labor & food budget vs actual for this week */}
+            <RecapBudgetCard storeId={selectedStoreId} weekId={selectedWeekId} refreshKey={recap?.updatedAt} />
+
+            {/* Vendor invoices in this Denny's week (McLane / produce) */}
+            <RecapInvoicesCard
+              user={user}
+              storeId={selectedStoreId}
+              weekId={selectedWeekId}
+              weeks={weeks}
+              recapLocked={recap.status === 'LOCKED'}
+              showMessage={showMessage}
+              onChanged={() => loadRecap(selectedStoreId, selectedWeekId)}
+              onOpenInvoice={(id) => {
+                setOpenInvoiceId(id);
+                goToTab('PAYABLES');
+              }}
+            />
+
             {/* ============================================================= */}
-            {/* PAID INS LOG (FR-1.09) & DAILY CASH DEPOSITS LOG (FR-1.10)     */}
+            {/* PAID INS LOG & DAILY CASH DEPOSITS LOG */}
             {/* ============================================================= */}
             <div className="grid lg:grid-cols-2 gap-6">
-              {/* Paid Ins Log (FR-1.09) */}
+              {/* Paid Ins Log */}
               <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 space-y-4">
                 <div>
                   <h3 className="font-bold text-sm text-slate-900">
-                    Paid Ins Log (FR-1.09 — McLane Credits &amp; Other Paid Ins)
+                    Paid Ins Log (McLane Credits &amp; Other Paid Ins)
                   </h3>
                   <p className="text-xs text-slate-500">
                     McLane Paid In automatically reduces Weekly Food Cost.
@@ -1807,10 +2109,25 @@ export default function PortalPage() {
                     <input
                       type="date"
                       required
+                      min={weekStartDayStr}
+                      max={weekEndDayStr}
                       value={piDate}
-                      onChange={(e) => setPiDate(e.target.value)}
+                      onChange={(e) => {
+                        setPiDate(e.target.value);
+                        if (e.target.value !== weekEndDayStr) setPiTimeOfDay('');
+                      }}
                       className="px-2 py-1.5 rounded border border-amber-300 bg-white text-xs"
                     />
+                    {piDate === weekEndDayStr && (
+                      <input
+                        type="time"
+                        required
+                        title="Time of paid in — the week closes 7:00 AM that day"
+                        value={piTimeOfDay}
+                        onChange={(e) => setPiTimeOfDay(e.target.value)}
+                        className="px-2 py-1.5 rounded border border-amber-400 bg-white text-xs"
+                      />
+                    )}
                     <input
                       type="number"
                       step="0.01"
@@ -1862,15 +2179,29 @@ export default function PortalPage() {
                   </thead>
                   <tbody className="divide-y divide-slate-200">
                     {(recap.paidIns || []).map((pi: any) => (
-                      <tr key={pi.id}>
-                        <td className="py-2 px-2">{pi.date?.slice(0, 10)}</td>
+                      <tr key={pi.id} className={pi.voidedAt ? 'opacity-60' : ''}>
+                        <td className="py-2 px-2">{fmtDate(pi.date)}</td>
                         <td className="py-2 px-2 font-semibold">{pi.nature?.name}</td>
-                        <td className="py-2 px-2">{pi.description}</td>
-                        <td className="py-2 px-2 text-right font-bold text-emerald-700">
+                        <td className="py-2 px-2">
+                          <span className={pi.voidedAt ? 'line-through' : ''}>{pi.description}</span>
+                          {pi.voidedAt && (
+                            <div className="text-[10px] text-red-700 font-semibold">VOID — {pi.voidReason}</div>
+                          )}
+                        </td>
+                        <td className={`py-2 px-2 text-right font-bold text-emerald-700 ${pi.voidedAt ? 'line-through' : ''}`}>
                           {fmtCurrency(pi.amount)}
                         </td>
-                        <td className="py-2 px-2 text-right no-print">
-                          {recap.status !== 'LOCKED' && (
+                        <td className="py-2 px-2 text-right no-print whitespace-nowrap">
+                          {recap.status !== 'LOCKED' && !pi.voidedAt && (
+                            <button
+                              onClick={() => handleVoidPaidIn(pi.id)}
+                              className="text-slate-400 hover:text-red-600 mr-1"
+                              title="Void"
+                            >
+                              <Ban className="w-3.5 h-3.5 inline" />
+                            </button>
+                          )}
+                          {recap.status !== 'LOCKED' && !pi.voidedAt && (
                             <button
                               onClick={() => handleDeletePaidIn(pi.id)}
                               className="text-slate-400 hover:text-red-600"
@@ -1885,11 +2216,11 @@ export default function PortalPage() {
                 </table>
               </div>
 
-              {/* Daily Cash Deposits Log (FR-1.10) */}
+              {/* Daily Cash Deposits Log */}
               <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 space-y-4">
                 <div>
                   <h3 className="font-bold text-sm text-slate-900">
-                    Daily Cash Deposit Log (FR-1.10)
+                    Daily Cash Deposit Log 
                   </h3>
                   <p className="text-xs text-slate-500">
                     Over/(Short) is auto-calculated. A comment is mandatory whenever short.
@@ -1958,7 +2289,7 @@ export default function PortalPage() {
                   <tbody className="divide-y divide-slate-200">
                     {(recap.cashDeposits || []).map((cd: any) => (
                       <tr key={cd.id}>
-                        <td className="py-2 px-2">{cd.date?.slice(0, 10)}</td>
+                        <td className="py-2 px-2">{fmtDate(cd.date)}</td>
                         <td className="py-2 px-2 text-right">{fmtCurrency(cd.depositDue)}</td>
                         <td className="py-2 px-2 text-right">{fmtCurrency(cd.depositMade)}</td>
                         <td
@@ -1989,14 +2320,14 @@ export default function PortalPage() {
         )}
 
         {/* ================================================================= */}
-        {/* TAB 3: 52-WEEK SUMMARY & MONTHLY VIEW (FR-1.13 & FR-1.14)         */}
+        {/* TAB 3: 52-WEEK SUMMARY & MONTHLY VIEW */}
         {/* ================================================================= */}
         {activeTab === 'SUMMARY' && (
           <div className="space-y-6">
             <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex flex-wrap items-center justify-between gap-4">
               <div>
                 <h2 className="text-lg font-extrabold text-slate-900">
-                  Store Summary &amp; Monthly Ledger (FR-1.13 &amp; FR-1.14)
+                  Store Summary &amp; Monthly Ledger
                 </h2>
                 <p className="text-xs text-slate-500">
                   Switch between the 52-Week Store Summary and the Calendar Month Paid-Out / Paid-In
@@ -2012,7 +2343,7 @@ export default function PortalPage() {
                       : 'bg-slate-100 text-slate-700'
                   }`}
                 >
-                  52-Week Summary (FR-1.13)
+                  52-Week Summary 
                 </button>
                 <button
                   onClick={() => setSummarySubView('MONTHLY')}
@@ -2022,7 +2353,7 @@ export default function PortalPage() {
                       : 'bg-slate-100 text-slate-700'
                   }`}
                 >
-                  Monthly View by Date (FR-1.14)
+                  Monthly View by Date 
                 </button>
               </div>
             </div>
@@ -2080,7 +2411,7 @@ export default function PortalPage() {
                             <button
                               onClick={() => {
                                 setSelectedWeekId(row.week.id);
-                                setActiveTab('RECAP');
+                                goToTab('RECAP');
                               }}
                               className="px-2.5 py-1 rounded bg-slate-900 text-white font-semibold text-[11px]"
                             >
@@ -2151,7 +2482,7 @@ export default function PortalPage() {
                       <tbody className="divide-y divide-slate-200">
                         {monthlyData.paidOuts.map((po: any) => (
                           <tr key={po.id}>
-                            <td className="py-2 px-3">{po.date?.slice(0, 10)}</td>
+                            <td className="py-2 px-3">{fmtDate(po.date)}</td>
                             <td className="py-2 px-3">W{po.week?.weekNo}</td>
                             <td className="py-2 px-3 font-semibold">{po.nature?.name}</td>
                             <td className="py-2 px-3">{po.description}</td>
@@ -2171,14 +2502,14 @@ export default function PortalPage() {
         )}
 
         {/* ================================================================= */}
-        {/* TAB 4: EXPENSE MANAGEMENT WORKFLOW (FR-1.23 & FR-1.24)            */}
+        {/* TAB 4: EXPENSE MANAGEMENT WORKFLOW */}
         {/* ================================================================= */}
         {activeTab === 'EXPENSES' && (
           <div className="space-y-6">
             <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
               <div>
                 <h2 className="text-lg font-extrabold text-slate-900">
-                  Expense &amp; Purchase Request Management (FR-1.23 &amp; FR-1.24)
+                  Expense &amp; Purchase Request Management
                 </h2>
                 <p className="text-xs text-slate-500">
                   Workflow: <strong>Submitted → Approved → Paid → Booked</strong>. Limits: GM up to
@@ -2211,11 +2542,9 @@ export default function PortalPage() {
                     onChange={(e) => setExpCategory(e.target.value)}
                     className="w-full px-2.5 py-1.5 rounded border border-slate-300 text-xs bg-white"
                   >
-                    <option>Supplies and Maintenance</option>
-                    <option>Equipment &amp; Facilities</option>
-                    <option>Technology and POS</option>
-                    <option>Utilities &amp; Occupancy</option>
-                    <option>Local Store Marketing</option>
+                    {expenseCategories.map((c) => (
+                      <option key={c}>{c}</option>
+                    ))}
                   </select>
                 </div>
                 <div>
@@ -2288,6 +2617,18 @@ export default function PortalPage() {
                         <td className="py-3 px-3">
                           <div className="font-bold text-slate-900">{exp.vendor}</div>
                           <div className="text-[11px] text-slate-500">{exp.category}</div>
+                          <button
+                            onClick={() =>
+                              setAttachTarget({
+                                type: 'EXPENSE_REQUEST',
+                                id: exp.id,
+                                title: `Receipts — ${exp.vendor} ${fmtCurrency(exp.amount)}`,
+                              })
+                            }
+                            className="no-print mt-1 text-[11px] text-slate-500 hover:text-slate-900 inline-flex items-center gap-1"
+                          >
+                            <Paperclip className="w-3 h-3" /> {exp.receiptFileName || 'Attach receipt'}
+                          </button>
                         </td>
                         <td className="py-3 px-3">
                           <div>{exp.description}</div>
@@ -2386,7 +2727,7 @@ export default function PortalPage() {
         )}
 
         {/* ================================================================= */}
-        {/* TAB 5: STAFF MEMOS & ACKNOWLEDGMENTS (FR-1.25)                    */}
+        {/* TAB 5: STAFF MEMOS & ACKNOWLEDGMENTS */}
         {/* ================================================================= */}
         {activeTab === 'MEMOS' && (
           <div className="space-y-6">
@@ -2396,7 +2737,7 @@ export default function PortalPage() {
                 className="no-print bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4"
               >
                 <h3 className="font-bold text-base text-slate-900">
-                  Publish Official Staff Memo (FR-1.25)
+                  Publish Official Staff Memo 
                 </h3>
                 <div className="grid sm:grid-cols-3 gap-4">
                   <div className="sm:col-span-2">
@@ -2477,7 +2818,7 @@ export default function PortalPage() {
                         <h3 className="inline font-bold text-base text-slate-900">{m.title}</h3>
                         <div className="text-xs text-slate-500 mt-1">
                           Signed by: <strong>{m.signedByName}</strong>, {m.signedByTitle} ·
-                          Published {new Date(m.publishedAt).toLocaleDateString()}
+                          Published {fmtDate(m.publishedAt)}
                         </div>
                       </div>
                       <button
@@ -2500,7 +2841,7 @@ export default function PortalPage() {
                             key={a.id}
                             className="inline-block ml-1.5 px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 text-[11px]"
                           >
-                            ✓ {a.user?.name} ({new Date(a.readAt).toLocaleDateString()})
+                            ✓ {a.user?.name} ({fmtDate(a.readAt)})
                           </span>
                         ))}
                       </div>
@@ -2533,15 +2874,151 @@ export default function PortalPage() {
         )}
 
         {/* ================================================================= */}
-        {/* TAB 6: STORES MASTER, SIGN-UP APPROVALS, ROLES & AUDIT (FR-1.01+) */}
+        {/* TAB 6: STORES MASTER, SIGN-UP APPROVALS, ROLES & AUDIT (+) */}
         {/* ================================================================= */}
         {activeTab === 'ADMIN' && (
+          <div className="flex flex-wrap gap-2">
+            {(
+              [
+                { key: 'USERS', label: 'Users, Sign-Ups & Audit Log', icon: UserCheck, show: true },
+                { key: 'ROLES', label: 'Roles & Permissions', icon: ShieldCheck, show: can(user, 'role.manage', 'user.manage') },
+                { key: 'MASTER', label: 'Master Data & Approval Limits', icon: Database, show: true },
+                { key: 'STORES', label: 'Store Settings & Hours', icon: StoreIcon, show: true },
+                { key: 'CARDS', label: 'Dashboard Cards', icon: LayoutDashboard, show: can(user, 'dashboardcards.manage') },
+              ] as const
+            )
+              .filter((t) => t.show)
+              .map((t) => {
+                const Icon = t.icon;
+                return (
+                  <button
+                    key={t.key}
+                    onClick={() => setAdminSection(t.key)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 border ${
+                      adminSection === t.key
+                        ? 'bg-slate-900 text-amber-400 border-slate-900'
+                        : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5" /> {t.label}
+                  </button>
+                );
+              })}
+          </div>
+        )}
+        {activeTab === 'ADMIN' && adminSection !== 'USERS' && (
+          <AdminConsoleView
+            user={user}
+            section={adminSection}
+            stores={stores}
+            entities={entities}
+            showMessage={showMessage}
+            onStoresChanged={async () => setStores(await apiFetch('/master/stores'))}
+            moduleCatalog={MODULE_CATALOG}
+            onCardsChanged={loadDashboardCards}
+          />
+        )}
+        {activeTab === 'ADMIN' && adminSection === 'USERS' && (
           <div className="space-y-6">
-            {/* Pending Sign-Up Requests (FR-1.21) */}
+            {/* Create User directly — no sign-up request needed */}
+            <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+              <div className="flex items-center justify-between">
+                <h3 className="font-bold text-base text-slate-900 flex items-center gap-2">
+                  <UserPlus className="w-5 h-5 text-emerald-600" /> Create User
+                </h3>
+                <button
+                  onClick={() => setShowCreateUser((v) => !v)}
+                  className="text-xs px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-bold flex items-center gap-1"
+                >
+                  <Plus className="w-3.5 h-3.5" /> {showCreateUser ? 'Cancel' : 'Create User'}
+                </button>
+              </div>
+              {showCreateUser && (
+                <form onSubmit={handleCreateUser} className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3 p-4 rounded-xl bg-slate-50 border border-slate-200">
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">Full Name</label>
+                    <input
+                      required
+                      value={newUser.name}
+                      onChange={(e) => setNewUser({ ...newUser, name: e.target.value })}
+                      className="w-full px-2 py-1.5 rounded border border-slate-300 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">Email</label>
+                    <input
+                      required
+                      type="email"
+                      value={newUser.email}
+                      onChange={(e) => setNewUser({ ...newUser, email: e.target.value })}
+                      className="w-full px-2 py-1.5 rounded border border-slate-300 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">Initial Password</label>
+                    <input
+                      required
+                      type="text"
+                      minLength={8}
+                      placeholder="At least 8 characters"
+                      value={newUser.password}
+                      onChange={(e) => setNewUser({ ...newUser, password: e.target.value })}
+                      className="w-full px-2 py-1.5 rounded border border-slate-300 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">Role</label>
+                    <select
+                      value={newUser.role}
+                      onChange={(e) => setNewUser({ ...newUser, role: e.target.value })}
+                      className="w-full px-2 py-1.5 rounded border border-slate-300 text-xs bg-white"
+                    >
+                      <option value="OWNER">Owner</option>
+                      <option value="DIR_OPS">Director of Operations</option>
+                      <option value="ACCOUNTANT">Accountant</option>
+                      <option value="GM">GM (General Manager)</option>
+                      <option value="MUM">MUM (Multi-Unit Support)</option>
+                      <option value="SHIFT_MGR">Shift Manager</option>
+                      <option value="VIEWER">Viewer</option>
+                    </select>
+                  </div>
+                  <div className="sm:col-span-2 lg:col-span-2">
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">Store Access (first checked = home store)</label>
+                    <div className="flex flex-wrap gap-2">
+                      {stores.map((s) => {
+                        const checked = newUser.storeIds.includes(s.id);
+                        return (
+                          <button
+                            type="button"
+                            key={s.id}
+                            onClick={() =>
+                              setNewUser({
+                                ...newUser,
+                                storeIds: checked ? newUser.storeIds.filter((id) => id !== s.id) : [...newUser.storeIds, s.id],
+                              })
+                            }
+                            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border ${checked ? 'bg-slate-900 text-amber-400 border-slate-900' : 'bg-white text-slate-600 border-slate-300'}`}
+                          >
+                            #{s.storeNo} {s.city}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                  <div className="flex items-end">
+                    <button type="submit" className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold">
+                      Create User
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
+
+            {/* Pending Sign-Up Requests */}
             <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
               <h3 className="font-bold text-base text-slate-900 flex items-center gap-2">
                 <UserCheck className="w-5 h-5 text-amber-500" /> Pending Account Sign-Up Requests
-                (FR-1.21)
+
               </h3>
               <div className="overflow-x-auto">
                 <table className="w-full text-xs text-left">
@@ -2594,11 +3071,11 @@ export default function PortalPage() {
               </div>
             </div>
 
-            {/* Store Master & Contact Single Source of Truth (FR-1.01 & FR-1.26) */}
+            {/* Store Master & Contact Single Source of Truth */}
             <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
               <h3 className="font-bold text-base text-slate-900 flex items-center gap-2">
                 <Building2 className="w-5 h-5 text-red-600" /> Store &amp; Entity Master Directory
-                (FR-1.01 &amp; FR-1.26 Single Source for Vendor Forms)
+                (Single Source for Vendor Forms)
               </h3>
               <div className="overflow-x-auto">
                 <table className="w-full text-xs text-left">
@@ -2607,7 +3084,7 @@ export default function PortalPage() {
                       <th className="py-2.5 px-3">Store # / Denny&apos;s #</th>
                       <th className="py-2.5 px-3">Legal Entity &amp; ADP Code</th>
                       <th className="py-2.5 px-3">Store Phone &amp; Email</th>
-                      <th className="py-2.5 px-3">Hiring Email (FR-1.26)</th>
+                      <th className="py-2.5 px-3">Hiring Email </th>
                       <th className="py-2.5 px-3">GM &amp; Secondary Contact</th>
                       <th className="py-2.5 px-3">Targets (Labor / Food)</th>
                     </tr>
@@ -2650,11 +3127,11 @@ export default function PortalPage() {
               </div>
             </div>
 
-            {/* Dual-Store GM / MUM Assignment & Out-of-Office Delegation (FR-1.02 & FR-1.24) */}
+            {/* Dual-Store GM / MUM Assignment & Out-of-Office Delegation */}
             <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
               <h3 className="font-bold text-base text-slate-900">
-                Users, Multi-Store GM / MUM Coverage (FR-1.02) &amp; Out-of-Office Delegates
-                (FR-1.24)
+                Users, Multi-Store GM / MUM Coverage &amp; Out-of-Office Delegates
+                
               </h3>
 
               <form
@@ -2743,7 +3220,7 @@ export default function PortalPage() {
                       <th className="py-2.5 px-3">User</th>
                       <th className="py-2.5 px-3">Primary Role &amp; MFA</th>
                       <th className="py-2.5 px-3">Assigned Stores (GM / MUM)</th>
-                      <th className="py-2.5 px-3">Out-of-Office Delegate (FR-1.24)</th>
+                      <th className="py-2.5 px-3">Out-of-Office Delegate </th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200">
@@ -2804,11 +3281,10 @@ export default function PortalPage() {
               </div>
             </div>
 
-            {/* Immutable Audit Trail (FR-1.19) */}
+            {/* Immutable Audit Trail */}
             <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
               <h3 className="font-bold text-base text-slate-900 flex items-center gap-2">
-                <ShieldAlert className="w-5 h-5 text-slate-700" /> System Audit Trail (FR-1.19 &amp;
-                NFR-S6)
+                <ShieldAlert className="w-5 h-5 text-slate-700" /> System Audit Trail
               </h3>
               <div className="overflow-x-auto max-h-96">
                 <table className="w-full text-xs text-left">
@@ -2846,8 +3322,74 @@ export default function PortalPage() {
           </div>
         )}
         {/* ================================================================= */}
-        {/* PHASE 2: INVENTORY, MCLANE ORDER GUIDE & FOOD COST (FR-2.01–2.18) */}
+        {/* PHASE 2: INVENTORY, MCLANE ORDER GUIDE & FOOD COST (2.18) */}
         {/* ================================================================= */}
+        {activeTab === 'APPROVALS' && (
+          <ApprovalsView
+            user={user}
+            stores={stores}
+            showMessage={showMessage}
+            onOpenInvoice={(id) => {
+              setOpenInvoiceId(id);
+              goToTab('PAYABLES');
+            }}
+            onOpenRecap={(storeId, weekId) => {
+              setSelectedStoreId(storeId);
+              setSelectedWeekId(weekId);
+              goToTab('RECAP');
+            }}
+          />
+        )}
+        {activeTab === 'PAYABLES' && (
+          <PayablesView
+            user={user}
+            stores={stores}
+            selectedStoreId={selectedStoreId}
+            showMessage={showMessage}
+            openInvoiceId={openInvoiceId}
+            onInvoiceOpened={() => setOpenInvoiceId(null)}
+          />
+        )}
+        {activeTab === 'WORKFORCE' && (
+          <WorkforceView
+            user={user}
+            stores={stores}
+            selectedStoreId={selectedStoreId}
+            selectedWeekId={selectedWeekId}
+            showMessage={showMessage}
+          />
+        )}
+        {activeTab === 'BUDGETS' && (
+          <BudgetSettingsView stores={stores} weeks={weeks} selectedWeekId={selectedWeekId} showMessage={showMessage} />
+        )}
+        {activeTab === 'REPORTS' && (
+          <ReportsView
+            user={user}
+            stores={stores}
+            weeks={weeks}
+            selectedStoreId={selectedStoreId}
+            selectedWeekId={selectedWeekId}
+            showMessage={showMessage}
+          />
+        )}
+        {attachTarget && (
+          <AttachmentsModal
+            objectType={attachTarget.type}
+            objectId={attachTarget.id}
+            title={attachTarget.title}
+            readOnly={attachTarget.readOnly}
+            onClose={() => setAttachTarget(null)}
+            onChanged={() => {
+              if (attachTarget.type === 'PAID_OUT' && selectedStoreId && selectedWeekId) {
+                loadRecap(selectedStoreId, selectedWeekId);
+              } else if (attachTarget.type === 'EXPENSE_REQUEST') {
+                loadExpenses();
+              }
+            }}
+            showMessage={showMessage}
+          />
+        )}
+        {reasonPrompt.node}
         {activeTab === 'INVENTORY' && (
           <InventoryModuleView
             user={user}
@@ -2858,7 +3400,7 @@ export default function PortalPage() {
           />
         )}
         {/* ================================================================= */}
-        {/* PHASE 3: PAYROLL, TIP CREDIT AUDIT & HR ONBOARDING (FR-3.01–3.21) */}
+        {/* PHASE 3: PAYROLL, TIP CREDIT AUDIT & HR ONBOARDING (3.21) */}
         {/* ================================================================= */}
         {activeTab === 'PAYROLL' && (
           <PayrollModuleView
@@ -2870,7 +3412,7 @@ export default function PortalPage() {
           />
         )}
         {/* ================================================================= */}
-        {/* PHASE 4: DSR, 3PD PAYOUTS, DFO INVOICES & ENTITY P&L (FR-4.01–4.20)*/}
+        {/* PHASE 4: DSR, 3PD PAYOUTS, DFO INVOICES & ENTITY P&L (4.20)*/}
         {/* ================================================================= */}
         {activeTab === 'FINANCIALS' && (
           <FinancialsModuleView
@@ -2883,7 +3425,7 @@ export default function PortalPage() {
           />
         )}
         {/* ================================================================= */}
-        {/* PHASE 5: BRAND KPIS, REVIEWS, AUDITS, FACILITIES & M&A (FR-5.01–20)*/}
+        {/* PHASE 5: BRAND KPIS, REVIEWS, AUDITS, FACILITIES & M&A (20)*/}
         {/* ================================================================= */}
         {activeTab === 'PERFORMANCE' && (
           <PerformanceModuleView
@@ -2894,15 +3436,14 @@ export default function PortalPage() {
             showMessage={showMessage}
           />
         )}
-        </main>
-      </div>
+      </main>
 
-      {/* Reopen Locked Week Modal (FR-1.12) */}
+      {/* Reopen Locked Week Modal */}
       {showReopenModal && (
         <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4">
             <h3 className="font-bold text-base text-slate-900">
-              Reopen Locked Week (FR-1.12 Audit Requirement)
+              Reopen Locked Week (Audit Requirement)
             </h3>
             <p className="text-xs text-slate-600">
               Only the Director of Operations or Owner can reopen a locked week. Please enter the
@@ -2933,12 +3474,12 @@ export default function PortalPage() {
         </div>
       )}
 
-      {/* Legacy Paid-Out Importer Modal (FR-1.27) */}
+      {/* Legacy Paid-Out Importer Modal */}
       {showLegacyModal && (
         <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-lg w-full p-6 space-y-4">
             <h3 className="font-bold text-base text-slate-900">
-              Import &amp; Map Legacy Paid-Out Workbook Rows (FR-1.27)
+              Import &amp; Map Legacy Paid-Out Workbook Rows 
             </h3>
             <p className="text-xs text-slate-600">
               Paste rows in format <code>YYYY-MM-DD | Amount | Free-Text Reason | Description</code>.
@@ -2970,7 +3511,7 @@ export default function PortalPage() {
         </div>
       )}
 
-      {/* Accountant Record Payment Modal (FR-1.23) */}
+      {/* Accountant Record Payment Modal */}
       {payModalExpId && (
         <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
           <form
@@ -2978,7 +3519,7 @@ export default function PortalPage() {
             className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4"
           >
             <h3 className="font-bold text-base text-slate-900">
-              Record Expense Payment (Accountant — FR-1.23)
+              Record Expense Payment (Accountant)
             </h3>
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">Payment Method</label>
@@ -3022,7 +3563,7 @@ export default function PortalPage() {
         </div>
       )}
 
-      {/* Accountant Book Expense Modal (FR-1.23) */}
+      {/* Accountant Book Expense Modal */}
       {bookModalExpId && (
         <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
           <form
@@ -3030,7 +3571,7 @@ export default function PortalPage() {
             className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4"
           >
             <h3 className="font-bold text-base text-slate-900">
-              Book Expense to Entity General Ledger (FR-1.23)
+              Book Expense to Entity General Ledger 
             </h3>
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">
@@ -3066,3 +3607,45 @@ export default function PortalPage() {
   );
 }
 
+/** What was read from a scanned receipt, shown under the paid-out form. */
+function ScanSummary({ scan, week, fmt }: { scan: any; week: any; fmt: (n: number) => string }) {
+  const start = week ? String(week.startsAt).slice(0, 10) : null;
+  const end = week ? String(week.endsAt).slice(0, 10) : null;
+  const outside = scan.date && start && end && (scan.date < start || scan.date > end);
+  const warns: string[] = [
+    ...(scan.warnings || []),
+    ...(outside ? [`The receipt is dated ${fmtDate(scan.date)}, outside the selected week. Pick the right week or date.`] : []),
+  ];
+  return (
+    <div className="sm:col-span-6 p-3 rounded-lg bg-white border border-amber-200 text-xs space-y-1.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="font-bold text-slate-900">
+          Read from {scan.source === 'OCR' ? 'photo' : 'PDF'}: {scan.merchant || 'unknown merchant'}
+        </span>
+        <span className="text-slate-500">
+          {scan.date || 'no date'} · Total {scan.total !== null ? fmt(scan.total) : '-'}
+          {scan.tax ? ` · Tax ${fmt(scan.tax)}` : ''}
+          {scan.paymentMethod ? ` · ${scan.paymentMethod}` : ''}
+          {scan.receiptNo ? ` · #${scan.receiptNo}` : ''}
+        </span>
+      </div>
+      {scan.items?.length > 0 && (
+        <div className="text-slate-600">
+          {scan.items.map((i: any, idx: number) => (
+            <span key={idx} className="inline-block mr-3">
+              {i.description} <strong>{fmt(i.amount)}</strong>
+            </span>
+          ))}
+        </div>
+      )}
+      {warns.length > 0 && (
+        <ul className="list-disc pl-5 text-amber-800">
+          {warns.map((w, i) => (
+            <li key={i}>{w}</li>
+          ))}
+        </ul>
+      )}
+      <div className="text-[11px] text-slate-400">The receipt file will be attached to the paid out when you click Add.</div>
+    </div>
+  );
+}

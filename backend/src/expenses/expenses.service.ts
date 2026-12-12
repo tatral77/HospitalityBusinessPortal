@@ -8,6 +8,8 @@ import { ApprovalDecision, ApprovalLevel, ExpenseStatus, Role } from '@prisma/cl
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { AuthService } from '../auth/auth.service';
+import { ApprovalRulesService } from '../master-data/approval-rules.service';
+import { NotificationsService } from '../notifications/notifications.service';
 
 @Injectable()
 export class ExpensesService {
@@ -15,6 +17,8 @@ export class ExpensesService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly auth: AuthService,
+    private readonly approvalRules: ApprovalRulesService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   async listExpenses(user: any, storeId?: string) {
@@ -61,13 +65,8 @@ export class ExpensesService {
       throw new BadRequestException('Expense amount must be greater than $0.00.');
     }
 
-    // Base level from FR-1.11
-    let requiredLevel: ApprovalLevel =
-      amount <= 100
-        ? ApprovalLevel.GM
-        : amount <= 1000
-          ? ApprovalLevel.DIR_OPS
-          : ApprovalLevel.OWNER;
+    // Base level from FR-1.11, using the configurable approval limits
+    let requiredLevel: ApprovalLevel = await this.approvalRules.levelFor('EXPENSE_REQUEST', amount);
 
     // FR-1.24: "No one approves their own request; it goes to the next level up.
     // A requester who is the Owner is logged as owner-approved with a note."
@@ -84,12 +83,12 @@ export class ExpensesService {
       approvedById = user.id;
       approvedAt = new Date();
       approvalComment =
-        dto.ownerNote?.trim() || 'Owner-requested & logged as Owner-approved (FR-1.24)';
+        dto.ownerNote?.trim() || 'Owner-requested & logged as Owner-approved';
     } else if (user.primaryRole === Role.DIR_OPS) {
       // Goes to next level up -> OWNER
       requiredLevel = ApprovalLevel.OWNER;
     } else if (user.primaryRole === Role.GM || user.primaryRole === Role.MUM) {
-      // If GM requests <= $100, since no one approves their own request (FR-1.24), it routes to DIR_OPS
+      // If GM requests <= $100, since no one approves their own request, it routes to DIR_OPS
       if (requiredLevel === ApprovalLevel.GM) {
         requiredLevel = ApprovalLevel.DIR_OPS;
       }
@@ -128,6 +127,20 @@ export class ExpensesService {
       newValue: created,
     });
 
+    if (status === ExpenseStatus.SUBMITTED) {
+      await this.notifications.notifyApprovers(
+        requiredLevel,
+        dto.storeId,
+        {
+          type: 'EXPENSE_PENDING',
+          title: `Expense $${amount.toFixed(2)} needs approval`,
+          body: `${user.name} requested $${amount.toFixed(2)} for ${created.vendor} (${created.category}) at #${created.store.storeNo}: ${created.description}`,
+          link: '/portal?tab=APPROVALS',
+        },
+        user.id,
+      );
+    }
+
     return created;
   }
 
@@ -147,7 +160,7 @@ export class ExpensesService {
     // FR-1.24: No one approves their own request
     if (exp.requesterId === user.id && user.primaryRole !== Role.OWNER) {
       throw new ForbiddenException(
-        'No one may approve their own expense request; it must be approved by the next level up (FR-1.24).',
+        'No one may approve their own expense request; it must be approved by the next level up.',
       );
     }
 
@@ -155,7 +168,7 @@ export class ExpensesService {
 
     if (exp.requiredLevel === ApprovalLevel.OWNER && effectiveRole !== Role.OWNER) {
       throw new ForbiddenException(
-        `This expense ($${exp.amount.toFixed(2)}) requires Owner approval (FR-1.11 / FR-1.24).`,
+        `This expense ($${exp.amount.toFixed(2)}) requires Owner approval.`,
       );
     }
 
@@ -165,7 +178,7 @@ export class ExpensesService {
       effectiveRole !== Role.OWNER
     ) {
       throw new ForbiddenException(
-        `This expense ($${exp.amount.toFixed(2)}) requires Director of Operations or Owner approval (FR-1.11).`,
+        `This expense ($${exp.amount.toFixed(2)}) requires Director of Operations or Owner approval.`,
       );
     }
 
@@ -222,6 +235,26 @@ export class ExpensesService {
       newValue: { status: newStatus, comment: updated.approvalComment },
     });
 
+    await this.notifications.notifyUsers(
+      [exp.requesterId],
+      {
+        type: 'EXPENSE_DECIDED',
+        title: `Expense $${exp.amount.toFixed(2)} ${newStatus.toLowerCase()}`,
+        body: `${user.name} ${newStatus.toLowerCase()} your expense request for ${exp.vendor}.${updated.approvalComment ? ' Comment: ' + updated.approvalComment : ''}`,
+        link: '/portal?tab=EXPENSES',
+        storeId: exp.storeId,
+      },
+      { excludeUserId: user.id },
+    );
+    if (newStatus === ExpenseStatus.APPROVED) {
+      await this.notifications.notifyRoles([Role.ACCOUNTANT], exp.storeId, {
+        type: 'EXPENSE_READY_TO_PAY',
+        title: `Approved expense ready to pay: $${exp.amount.toFixed(2)}`,
+        body: `${exp.vendor} — ${exp.description} (#${updated.store.storeNo}).`,
+        link: '/portal?tab=EXPENSES',
+      });
+    }
+
     return updated;
   }
 
@@ -233,7 +266,7 @@ export class ExpensesService {
   ) {
     if (user.primaryRole !== Role.ACCOUNTANT && user.primaryRole !== Role.OWNER) {
       throw new ForbiddenException(
-        'Only the Accountant (or Owner) can record expense payments (FR-1.23).',
+        'Only the Accountant (or Owner) can record expense payments.',
       );
     }
 
@@ -282,7 +315,7 @@ export class ExpensesService {
   async markBooked(user: any, expenseId: string, dto: { glCode: string }) {
     if (user.primaryRole !== Role.ACCOUNTANT && user.primaryRole !== Role.OWNER) {
       throw new ForbiddenException(
-        'Only the Accountant (or Owner) can book expenses into the ledger (FR-1.23).',
+        'Only the Accountant (or Owner) can book expenses into the ledger.',
       );
     }
 

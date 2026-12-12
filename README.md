@@ -49,28 +49,55 @@ A full-stack multi-store hospitality operations, inventory, payroll, accounting,
 
 ---
 
+## Platform Features (added Nov 2026)
+
+- **Approvals queue** — paid outs, expense requests and uploaded invoices waiting on the signed-in user, including out-of-office delegations.
+- **Configurable approval limits** — GM / Director / Owner limits for paid outs and expenses (defaults $100 / $1,000 / no limit).
+- **Roles & permissions** — 34 permission keys across 7 system roles plus custom roles, edited in *Stores, Users & Audit → Roles & Permissions*. See [docs/RBAC.md](docs/RBAC.md).
+- **Accounts payable** — upload McLane/produce invoices as PDF or CSV; lines are parsed and matched to the order guide, then reviewed → posted (counts in the recap) → paid, or voided. Price-variance flags and AP aging.
+- **Attachments** — receipts on paid outs and expenses; invoice files kept with the invoice. Stored outside the web root (`backend/storage`).
+- **Reports & exports** — weekly recap, 52-week summary, paid-out register, food cost, AP aging and scheduled labor, each exportable to Excel or CSV.
+- **Notifications** — in-app bell plus email (when SMTP is configured) for approvals, decisions, submitted weeks, uploads and published schedules.
+- **Employees & scheduling** — hire, status changes with history, job/pay-rate history, weekly salaries; weekly schedule grid with publish/unpublish lock, copy-last-week and CSV import.
+- **Inventory controls** — sub-locations, whole-area batch counting, opening/net-sales overrides with reasons, close/reopen month.
+- **Voids** — paid outs and paid ins are voided (kept for audit, removed from totals) instead of deleted once approved.
+- **Master data** — vendors and account numbers, GL accounts, expense categories, paid-out/paid-in natures, job titles, store settings and hours.
+- **Operations** — `GET /api/health`, versioned Prisma migrations, backup/restore scripts, unit + end-to-end tests. See [docs/RUNBOOK.md](docs/RUNBOOK.md).
+
+---
+
 ## Quick Start
 
-### 1. Backend (`port 4001`)
+Requires Node 20+ and PostgreSQL. The API reads `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASS`, `DB_SCHEMA` from the environment (or `backend/.env`).
+
 ```bash
-cd backend
-cp .env.example .env   # Configure DB_PASS and PostgreSQL connection details
-npm install
-npx prisma db push
-npm run prisma:seed
-npm run start
+npm run install:all     # install backend + frontend
+npm run db:setup        # generate client, apply migrations, seed demo data
+npm run dev             # API on :4000 and web on :3000 together
 ```
 
-### 2. Frontend (`port 3000`)
+Run the pieces separately if you prefer:
+
 ```bash
-cd frontend
-cp .env.example .env.local
-npm install
-npm run dev
+npm run start:dev --prefix backend   # API  http://localhost:4000/api
+npm run dev --prefix frontend        # Web  http://localhost:3000
 ```
 
-### 3. Verify All 5 Phases via Automated Acceptance Script
+### Tests
+```bash
+npm test               # unit tests (no database)
+npm run test:e2e       # end-to-end API tests against an isolated dennys_ops_test schema
+```
+
+### Verify All 5 Phases via Automated Acceptance Script
 ```powershell
 cd backend
-powershell -ExecutionPolicy Bypass -File .\verify-all-phases.ps1
+powershell -ExecutionPolicy Bypass -File .erify-all-phases.ps1
 ```
+
+### Documentation
+- [docs/RUNBOOK.md](docs/RUNBOOK.md) — setup, migrations, backups, environment variables, troubleshooting
+- [docs/API.md](docs/API.md) — endpoint reference for the platform features
+- [docs/RBAC.md](docs/RBAC.md) — roles, permissions and how access is decided
+- [docs/DECISIONS.md](docs/DECISIONS.md) — design decisions and defaults
+- [docs/guides/](docs/guides/) — role guides for Owner/Director, Accountant, GM/MUM and Shift Manager

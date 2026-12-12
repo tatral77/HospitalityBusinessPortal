@@ -64,9 +64,9 @@ model Entity {
 }
 
 model Store {
-  id                 String              @id @default(uuid())
-  storeNo            String              @unique
-  dennysRestaurantNo String              @unique
+  id                 String                @id @default(uuid())
+  storeNo            String                @unique
+  dennysRestaurantNo String                @unique
   name               String
   city               String
   state              String
@@ -77,14 +77,14 @@ model Store {
   gmName             String?
   secondaryContact   String?
   entityId           String
-  entity             Entity              @relation(fields: [entityId], references: [id])
+  entity             Entity                @relation(fields: [entityId], references: [id])
   openedOn           DateTime?
-  targetLaborPct     Float               @default(28.0)
-  targetFoodPct      Float               @default(27.0)
+  targetLaborPct     Float                 @default(28.0)
+  targetFoodPct      Float                 @default(27.0)
   notes              String?
-  status             String              @default("ACTIVE")
-  createdAt          DateTime            @default(now())
-  updatedAt          DateTime            @updatedAt
+  status             String                @default("ACTIVE")
+  createdAt          DateTime              @default(now())
+  updatedAt          DateTime              @updatedAt
   userRoles          UserStoreRole[]
   weeklyRecaps       WeeklyRecap[]
   paidOuts           PaidOut[]
@@ -95,8 +95,8 @@ model Store {
   vendorInvoices     VendorInvoice[]
   inventoryCounts    InventoryCount[]
   wasteLogs          WasteLog[]
-  transfersOut       StoreTransfer[]     @relation("TransfersOut")
-  transfersIn        StoreTransfer[]     @relation("TransfersIn")
+  transfersOut       StoreTransfer[]       @relation("TransfersOut")
+  transfersIn        StoreTransfer[]       @relation("TransfersIn")
   employees          Employee[]
   employeeJobs       EmployeeJob[]
   payPeriods         PayPeriod[]
@@ -119,6 +119,11 @@ model Store {
   leases             StoreLease[]
   marketingCampaigns MarketingCampaign[]
   menuPriceItems     MenuPriceItem[]
+  hours              StoreHours[]
+  vendorAccounts     VendorAccount[]
+  scheduleWeeks      ScheduleWeek[]
+  weeklyBudgets      WeeklyBudget[]
+  laborApprovals     LaborBudgetApproval[]
 }
 
 model User {
@@ -150,6 +155,12 @@ model User {
   authoredMemos         Memo[]           @relation("AuthoredMemos")
   memoAcks              MemoAck[]
   auditLogs             AuditLog[]
+  customRoleId          String?
+  customRole            RoleDefinition?  @relation(fields: [customRoleId], references: [id])
+  notifications         Notification[]
+  attachments           Attachment[]
+  voidedPaidOuts        PaidOut[]        @relation("VoidedPaidOuts")
+  voidedPaidIns         PaidIn[]         @relation("VoidedPaidIns")
 }
 
 model UserStoreRole {
@@ -183,36 +194,38 @@ model SignupRequest {
 }
 
 model DennysWeek {
-  id           String        @id @default(uuid())
-  year         Int
-  weekNo       Int
-  startsAt     DateTime      // Thursday 7:00 AM Central
-  endsAt       DateTime      // Next Thursday 7:00 AM Central
-  periodNo     Int
-  month        Int           // 1..12 mapped calendar month
-  label        String
-  weeklyRecaps WeeklyRecap[]
-  paidOuts     PaidOut[]
-  paidIns      PaidIn[]
-  cashDeposits CashDeposit[]
-  invoices     VendorInvoice[]
+  id             String                @id @default(uuid())
+  year           Int
+  weekNo         Int
+  startsAt       DateTime // Thursday 7:00 AM Central
+  endsAt         DateTime // Next Thursday 7:00 AM Central
+  periodNo       Int
+  month          Int // 1..12 mapped calendar month
+  label          String
+  weeklyRecaps   WeeklyRecap[]
+  paidOuts       PaidOut[]
+  paidIns        PaidIn[]
+  cashDeposits   CashDeposit[]
+  invoices       VendorInvoice[]
+  budgets        WeeklyBudget[]
+  laborApprovals LaborBudgetApproval[]
 
   @@unique([year, weekNo])
 }
 
 model WeeklyRecap {
-  id          String      @id @default(uuid())
-  storeId     String
-  store       Store       @relation(fields: [storeId], references: [id], onDelete: Cascade)
-  weekId      String
-  week        DennysWeek  @relation(fields: [weekId], references: [id], onDelete: Cascade)
+  id      String     @id @default(uuid())
+  storeId String
+  store   Store      @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  weekId  String
+  week    DennysWeek @relation(fields: [weekId], references: [id], onDelete: Cascade)
 
   // Core Manual / Imported Inputs (FR-1.05)
-  netSale     Float       @default(0)
-  laborSystem Float       @default(0)
-  mclaneTotal Float       @default(0)
-  mclaneFood  Float       @default(0)
-  produce     Float       @default(0)
+  netSale     Float @default(0)
+  laborSystem Float @default(0)
+  mclaneTotal Float @default(0)
+  mclaneFood  Float @default(0)
+  produce     Float @default(0)
 
   // Workflow Status (FR-1.12)
   status        RecapStatus @default(DRAFT)
@@ -284,6 +297,10 @@ model PaidOut {
   approvalComment       String?
   createdById           String
   createdBy             User             @relation("CreatedPaidOuts", fields: [createdById], references: [id])
+  voidedAt              DateTime?
+  voidedById            String?
+  voidedBy              User?            @relation("VoidedPaidOuts", fields: [voidedById], references: [id])
+  voidReason            String?
   createdAt             DateTime         @default(now())
   updatedAt             DateTime         @updatedAt
 }
@@ -304,6 +321,10 @@ model PaidIn {
   notes       String?
   createdById String
   createdBy   User         @relation("CreatedPaidIns", fields: [createdById], references: [id])
+  voidedAt    DateTime?
+  voidedById  String?
+  voidedBy    User?        @relation("VoidedPaidIns", fields: [voidedById], references: [id])
+  voidReason  String?
   createdAt   DateTime     @default(now())
   updatedAt   DateTime     @updatedAt
 }
@@ -328,11 +349,11 @@ model CashDeposit {
 }
 
 model ExpenseRequest {
-  id              String           @id @default(uuid())
+  id              String        @id @default(uuid())
   storeId         String
-  store           Store            @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  store           Store         @relation(fields: [storeId], references: [id], onDelete: Cascade)
   requesterId     String
-  requester       User             @relation("RequestedExpenses", fields: [requesterId], references: [id])
+  requester       User          @relation("RequestedExpenses", fields: [requesterId], references: [id])
   vendor          String
   category        String
   description     String
@@ -340,28 +361,28 @@ model ExpenseRequest {
   invoiceNumber   String?
   receiptFileName String?
   requiredLevel   ApprovalLevel
-  status          ExpenseStatus    @default(SUBMITTED)
-  isOwnerSelfAppr Boolean          @default(false)
+  status          ExpenseStatus @default(SUBMITTED)
+  isOwnerSelfAppr Boolean       @default(false)
   approvedById    String?
-  approvedBy      User?            @relation("ApprovedExpenses", fields: [approvedById], references: [id])
+  approvedBy      User?         @relation("ApprovedExpenses", fields: [approvedById], references: [id])
   approvedAt      DateTime?
   approvalComment String?
   paidById        String?
-  paidBy          User?            @relation("PaidExpenses", fields: [paidById], references: [id])
+  paidBy          User?         @relation("PaidExpenses", fields: [paidById], references: [id])
   paidOn          DateTime?
   paymentMethod   String?
   paymentRef      String?
   bookedById      String?
-  bookedBy        User?            @relation("BookedExpenses", fields: [bookedById], references: [id])
+  bookedBy        User?         @relation("BookedExpenses", fields: [bookedById], references: [id])
   bookedAt        DateTime?
   glCode          String?
-  createdAt       DateTime         @default(now())
-  updatedAt       DateTime         @updatedAt
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
 }
 
 model Approval {
   id            String           @id @default(uuid())
-  objectType    String           // PAID_OUT, EXPENSE_REQUEST
+  objectType    String // PAID_OUT, EXPENSE_REQUEST
   objectId      String
   amount        Float
   levelRequired ApprovalLevel
@@ -424,16 +445,16 @@ model Item {
   description       String
   vendorName        String               @default("McLane") // McLane, Brothers Produce
   uom               String               @default("CA-1EA") // e.g. CA-144EA, CA-6EA, CASE
-  packQty           Float                @default(1)        // Parsed from UOM (FR-2.01)
+  packQty           Float                @default(1) // Parsed from UOM (FR-2.01)
   homeArea          String               @default("Dry Storage") // Freezer, Cooler, Dry Storage, Produce (FR-2.03)
-  category          String               @default("FOOD")   // FOOD, NON_FOOD (FR-2.03)
+  category          String               @default("FOOD") // FOOD, NON_FOOD (FR-2.03)
   glCode            String               @default("5001 Food COGS") // e.g. 5012 Cakes and Desserts (FR-2.03)
-  buildToQty        Float                @default(4)        // Build-to cases (FR-2.01, FR-2.16)
-  avgWeeklyUsage    Float                @default(2)        // 4-week average usage (FR-2.16)
+  buildToQty        Float                @default(4) // Build-to cases (FR-2.01, FR-2.16)
+  avgWeeklyUsage    Float                @default(2) // 4-week average usage (FR-2.16)
   casePrice         Float                @default(0)
-  previousCasePrice Float?                                  // Kept for hover/history (FR-2.02)
-  partialUnit       String?                                 // Produce partial UOM: DZ, LB-5, EA-6, GAL (FR-2.04)
-  partialPrice      Float?                                  // Produce partial price (FR-2.04)
+  previousCasePrice Float? // Kept for hover/history (FR-2.02)
+  partialUnit       String? // Produce partial UOM: DZ, LB-5, EA-6, GAL (FR-2.04)
+  partialPrice      Float? // Produce partial price (FR-2.04)
   changeFlag        String               @default("UNCHANGED") // UNCHANGED, NEW_ITEM, PRICE_CHANGE, DROPPED (FR-2.02)
   active            Boolean              @default(true)
   createdAt         DateTime             @default(now())
@@ -458,80 +479,125 @@ model ItemPrice {
 }
 
 model VendorInvoice {
-  id            String              @id @default(uuid())
-  storeId       String
-  store         Store               @relation(fields: [storeId], references: [id], onDelete: Cascade)
-  weekId        String?
-  week          DennysWeek?         @relation(fields: [weekId], references: [id])
-  vendorName    String              // McLane, Brothers Produce, Local Produce
-  invoiceNo     String
-  poNumber      String?
-  date          DateTime
-  type          String              @default("INVOICE") // INVOICE, CREDIT (FR-2.05, FR-2.06)
-  reasonCode    String?             // Add On, Damaged, Refusal, Route Return Shortage, Spoilage, Shortage, Mispick (FR-2.06)
-  total         Float
-  foodAmount    Float
-  nonFoodAmount Float               @default(0)
-  fileName      String?
-  syncedToRecap Boolean             @default(true)
-  createdAt     DateTime            @default(now())
-  lines         VendorInvoiceLine[]
+  id                String              @id @default(uuid())
+  storeId           String
+  store             Store               @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  weekId            String?
+  week              DennysWeek?         @relation(fields: [weekId], references: [id])
+  vendorName        String // McLane, Brothers Produce, Local Produce
+  invoiceNo         String
+  poNumber          String?
+  date              DateTime
+  type              String              @default("INVOICE") // INVOICE, CREDIT (FR-2.05, FR-2.06)
+  reasonCode        String? // Add On, Damaged, Refusal, Route Return Shortage, Spoilage, Shortage, Mispick (FR-2.06)
+  total             Float
+  foodAmount        Float
+  nonFoodAmount     Float               @default(0)
+  miscAmount        Float               @default(0) // fees, discounts, surcharges (McLane GL 9xxx)
+  fileName          String?
+  syncedToRecap     Boolean             @default(true)
+  status            String              @default("POSTED") // UPLOADED -> REVIEWED -> POSTED -> PAID, or VOID
+  source            String              @default("MANUAL") // MANUAL, PDF_UPLOAD, CSV_UPLOAD
+  vendorId          String?
+  vendor            Vendor?             @relation(fields: [vendorId], references: [id])
+  termsDays         Int                 @default(14)
+  dueDate           DateTime?
+  parseWarnings     Json?
+  glSummary         Json? // McLane Customer Account Summary rows + cost-group totals
+  customerNumber    String?
+  deliveryDate      DateTime?
+  originalInvoiceNo String? // credit memos: the invoice they adjust
+  reviewedById      String?
+  reviewedAt        DateTime?
+  postedById        String?
+  postedAt          DateTime?
+  paidById          String?
+  paidAt            DateTime?
+  paymentMethod     String?
+  paymentRef        String?
+  voidedById        String?
+  voidedAt          DateTime?
+  voidReason        String?
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @default(now()) @updatedAt
+  lines             VendorInvoiceLine[]
 }
 
 model VendorInvoiceLine {
   id            String        @id @default(uuid())
   invoiceId     String
   invoice       VendorInvoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
-  itemId        String
-  item          Item          @relation(fields: [itemId], references: [id])
+  itemId        String?
+  item          Item?         @relation(fields: [itemId], references: [id])
+  vendorItemNo  String?
+  description   String?
+  lineNo        Int?
+  unitOfMeasure String?
+  glCode        String? // McLane GL code (e.g. 5012)
+  category      String? // FOOD, NON_FOOD, MISC
   qtyOrdered    Float         @default(0)
   qtyShipped    Float         @default(0)
   unitPrice     Float         @default(0)
   extended      Float         @default(0)
-  exceptionCode String?       // Shortage, Damaged, Mispick, etc.
+  exceptionCode String? // Shortage, Damaged, Mispick, etc.
 }
 
 model InventoryCount {
-  id                  String               @id @default(uuid())
-  storeId             String
-  store               Store                @relation(fields: [storeId], references: [id], onDelete: Cascade)
-  year                Int
-  month               Int                  // 1..12
-  openingValue        Float                @default(0) // Carried from prior month closing & locked (FR-2.11)
-  closingValue        Float                @default(0)
-  closingNonFoodValue Float                @default(0)
-  netFoodPurchases    Float                @default(0)
-  netNonFoodPurchases Float                @default(0)
-  monthlySales        Float                @default(55000)
-  costOfFoodUsed      Float                @default(0)
-  foodCostPct         Float                @default(0)
-  nonFoodPct          Float                @default(0)
-  countedByFreezer    String?
-  countedByCooler     String?
-  countedByDry        String?
-  countedByProduce    String?
-  warnings            Json?
-  status              String               @default("DRAFT") // DRAFT, SUBMITTED, LOCKED
-  createdAt           DateTime             @default(now())
-  updatedAt           DateTime             @updatedAt
-  lines               InventoryCountLine[]
+  id                                String               @id @default(uuid())
+  storeId                           String
+  store                             Store                @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  year                              Int
+  month                             Int // 1..12
+  openingValue                      Float                @default(0) // Carried from prior month closing & locked (FR-2.11)
+  closingValue                      Float                @default(0)
+  closingNonFoodValue               Float                @default(0)
+  netFoodPurchases                  Float                @default(0)
+  netNonFoodPurchases               Float                @default(0)
+  monthlySales                      Float                @default(55000)
+  costOfFoodUsed                    Float                @default(0)
+  foodCostPct                       Float                @default(0)
+  nonFoodPct                        Float                @default(0)
+  countedByFreezer                  String?
+  countedByCooler                   String?
+  countedByDry                      String?
+  countedByProduce                  String?
+  warnings                          Json?
+  openingOverride                   Float?
+  openingOverrideReason             String?
+  netSalesOverride                  Float?
+  netSalesOverrideReason            String?
+  // Net Food/Non-Food Purchases are auto-derived from posted invoices and food/non-food
+  // paid outs/ins every recalculation; these replace that derived figure only when set,
+  // same pattern as openingOverride/netSalesOverride above.
+  netFoodPurchasesOverride          Float?
+  netFoodPurchasesOverrideReason    String?
+  netNonFoodPurchasesOverride       Float?
+  netNonFoodPurchasesOverrideReason String?
+  closedById                        String?
+  closedAt                          DateTime?
+  reopenReason                      String?
+  status                            String               @default("DRAFT") // DRAFT, SUBMITTED, LOCKED
+  createdAt                         DateTime             @default(now())
+  updatedAt                         DateTime             @updatedAt
+  lines                             InventoryCountLine[]
 
   @@unique([storeId, year, month])
 }
 
 model InventoryCountLine {
-  id         String         @id @default(uuid())
-  countId    String
-  count      InventoryCount @relation(fields: [countId], references: [id], onDelete: Cascade)
-  itemId     String
-  item       Item           @relation(fields: [itemId], references: [id])
-  location   String         // Freezer, Cooler, Dry Storage, Kitchen, Server Aisle, Produce (FR-2.09)
-  boxes      Float          @default(0) // Boxes (or Cases for produce)
-  packets    Float          @default(0) // Packets (or Partials for produce)
-  totalCases Float          @default(0) // boxes + packets / packQty (FR-2.10)
-  value      Float          @default(0) // Calculated line dollar value (FR-2.10)
+  id          String         @id @default(uuid())
+  countId     String
+  count       InventoryCount @relation(fields: [countId], references: [id], onDelete: Cascade)
+  itemId      String
+  item        Item           @relation(fields: [itemId], references: [id])
+  location    String // Freezer, Cooler, Dry Storage, Kitchen, Server Aisle, Produce (FR-2.09)
+  subLocation String         @default("") // e.g. "Walk-in Shelf 2", "Reach-in Line"
+  boxes       Float          @default(0) // Boxes (or Cases for produce)
+  packets     Float          @default(0) // Packets (or Partials for produce)
+  totalCases  Float          @default(0) // boxes + packets / packQty (FR-2.10)
+  value       Float          @default(0) // Calculated line dollar value (FR-2.10)
 
-  @@unique([countId, itemId, location])
+  @@unique([countId, itemId, location, subLocation])
 }
 
 model WasteLog {
@@ -543,7 +609,7 @@ model WasteLog {
   date           DateTime
   qtyCases       Float
   estimatedValue Float
-  reason         String   // Spoilage, Equipment Breakdown, Cook Error, Expired (FR-2.18)
+  reason         String // Spoilage, Equipment Breakdown, Cook Error, Expired (FR-2.18)
   photoFileName  String?
   notes          String?
   createdById    String?
@@ -572,21 +638,28 @@ model StoreTransfer {
 // ============================================================================
 
 model Employee {
-  id                  String           @id @default(uuid())
+  id                  String                   @id @default(uuid())
   name                String
   storeId             String
-  store               Store            @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  store               Store                    @relation(fields: [storeId], references: [id], onDelete: Cascade)
   xformityEmpNo       String?
-  corporateId         String           @unique // Xformity Corporate ID (FR-3.01)
-  adpFileNo           String?                  // ADP File # mapping; null triggers FR-3.05 block!
+  corporateId         String                   @unique // Xformity Corporate ID (FR-3.01)
+  adpFileNo           String? // ADP File # mapping; null triggers FR-3.05 block!
   adpAssociateId      String?
-  hireDate            DateTime         @default(now())
-  status              String           @default("ACTIVE") // ACTIVE, ONBOARDING, TERMINATED
-  workState           String           @default("TX")     // TX, OK, LA (FR-3.01, FR-3.12)
-  igniteCompletionPct Float            @default(100)      // Compared against 87% system avg (FR-3.16)
-  trainingSignedOff   Boolean          @default(true)
-  createdAt           DateTime         @default(now())
-  updatedAt           DateTime         @updatedAt
+  hireDate            DateTime                 @default(now())
+  status              String                   @default("ACTIVE") // ACTIVE, ONBOARDING, TERMINATED
+  workState           String                   @default("TX") // TX, OK, LA (FR-3.01, FR-3.12)
+  igniteCompletionPct Float                    @default(100) // Compared against 87% system avg (FR-3.16)
+  trainingSignedOff   Boolean                  @default(true)
+  email               String?
+  phone               String?
+  payType             String                   @default("HOURLY") // HOURLY, SALARY
+  terminatedOn        DateTime?
+  createdAt           DateTime                 @default(now())
+  updatedAt           DateTime                 @updatedAt
+  statusHistory       EmployeeStatusHistory[]
+  rateHistory         EmployeeJobRateHistory[]
+  weeklySalaries      EmployeeWeeklySalary[]
   jobs                EmployeeJob[]
   payrollLines        PayrollLine[]
   advances            Advance[]
@@ -600,9 +673,9 @@ model EmployeeJob {
   employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
   storeId    String
   store      Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
-  jobCode    String   // e.g. "5", "4", "12", "51", "55" (FR-3.01, FR-3.07)
-  jobDesc    String   // e.g. "Server", "Cook", "Host", "Hourly GM", "Diamond Shift Coord."
-  payRate    Float    // e.g. 2.13, 13.50, 11.00, 15.00
+  jobCode    String // e.g. "5", "4", "12", "51", "55" (FR-3.01, FR-3.07)
+  jobDesc    String // e.g. "Server", "Cook", "Host", "Hourly GM", "Diamond Shift Coord."
+  payRate    Float // e.g. 2.13, 13.50, 11.00, 15.00
   tipped     Boolean  @default(false)
 
   @@unique([employeeId, jobCode])
@@ -614,14 +687,14 @@ model PayPeriod {
   entity        Entity        @relation(fields: [entityId], references: [id])
   storeId       String
   store         Store         @relation(fields: [storeId], references: [id], onDelete: Cascade)
-  startOn       DateTime      // 14 days starting Thursday (FR-3.02)
+  startOn       DateTime // 14 days starting Thursday (FR-3.02)
   endOn         DateTime
-  payDate       DateTime      // Thursday after period end (FR-3.02)
-  adpWeekNo     Int           // e.g. 45 (FR-3.02)
-  label         String        // e.g. "Week 45 (P/E 10/28/2026, Pay 11/05/2026)"
-  grossPay      Float?        // Imported back from ADP Payroll Register (FR-3.09)
-  employerTaxes Float?        // Imported back from ADP Statistical Summary (FR-3.09)
-  sutaRate      Float?        // SUTA rate from Statistical Summary (FR-3.09)
+  payDate       DateTime // Thursday after period end (FR-3.02)
+  adpWeekNo     Int // e.g. 45 (FR-3.02)
+  label         String // e.g. "Week 45 (P/E 10/28/2026, Pay 11/05/2026)"
+  grossPay      Float? // Imported back from ADP Payroll Register (FR-3.09)
+  employerTaxes Float? // Imported back from ADP Statistical Summary (FR-3.09)
+  sutaRate      Float? // SUTA rate from Statistical Summary (FR-3.09)
   status        String        @default("OPEN") // OPEN, EXPORTED, REGISTER_IMPORTED
   createdAt     DateTime      @default(now())
   payrollLines  PayrollLine[]
@@ -657,8 +730,8 @@ model EpiExport {
   id           String    @id @default(uuid())
   payPeriodId  String
   payPeriod    PayPeriod @relation(fields: [payPeriodId], references: [id], onDelete: Cascade)
-  companyCode  String    // 0N3, 0N4, JW1, R4Z, RLU (FR-3.08)
-  storeFolder  String    // 007916, 008615, 007631, 008594, 009318 (FR-3.20)
+  companyCode  String // 0N3, 0N4, JW1, R4Z, RLU (FR-3.08)
+  storeFolder  String // 007916, 008615, 007631, 008594, 009318 (FR-3.20)
   batchId      String
   version      Int       @default(1)
   csvContent   String
@@ -675,7 +748,7 @@ model Advance {
   store             Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
   paidOutId         String?
   originalAmount    Float
-  installmentAmount Float    // Amount deducted per pay period (FR-3.10)
+  installmentAmount Float // Amount deducted per pay period (FR-3.10)
   totalInstallments Int      @default(3)
   remainingBalance  Float
   notes             String?
@@ -687,12 +760,12 @@ model OnboardingTask {
   id                     String    @id @default(uuid())
   employeeId             String
   employee               Employee  @relation(fields: [employeeId], references: [id], onDelete: Cascade)
-  taskType               String    // PERSONAL_INFO, FED_W4, STATE_TAX_FORM, I9_SECTION_1, I9_SECTION_2, HANDBOOK_ACK, UNIFORM_DEDUCTION, DRUG_TEST, OPEN_CHECK_CONTRACT, DIRECT_DEPOSIT
+  taskType               String // PERSONAL_INFO, FED_W4, STATE_TAX_FORM, I9_SECTION_1, I9_SECTION_2, HANDBOOK_ACK, UNIFORM_DEDUCTION, DRUG_TEST, OPEN_CHECK_CONTRACT, DIRECT_DEPOSIT
   title                  String
   stateRule              String    @default("ALL") // ALL, TX, OK, LA
   isI9Vault              Boolean   @default(false) // Kept apart from personnel file (FR-3.14, NFR-S5)
   retentionDate          DateTime?
-  requiredBeforeSchedule Boolean   @default(true)  // Blocks scheduling until done (FR-3.12)
+  requiredBeforeSchedule Boolean   @default(true) // Blocks scheduling until done (FR-3.12)
   completed              Boolean   @default(false)
   completedOn            DateTime?
   fileName               String?
@@ -711,6 +784,10 @@ model ScheduleShift {
   scheduledHours Float    @default(12)
   hourlyRate     Float
   laborCost      Float
+  jobCode        String?
+  startTime      String? // "06:00"
+  endTime        String? // "14:00"
+  notes          String?
   createdAt      DateTime @default(now())
 }
 
@@ -721,7 +798,7 @@ model Applicant {
   name       String
   email      String
   phone      String
-  position   String   // Server, Cook, Host, Shift Coordinator
+  position   String // Server, Cook, Host, Shift Coordinator
   source     String   @default("Website Careers Page") // Store Hiring Email, Website Careers Page (FR-3.21)
   status     String   @default("APPLIED") // APPLIED, OFFER_ACCEPTED, REJECTED
   employeeId String?
@@ -738,7 +815,7 @@ model DsrDay {
   store                 Store            @relation(fields: [storeId], references: [id], onDelete: Cascade)
   weekId                String?
   date                  DateTime
-  reportLabel           String           // e.g. "Brenham July 2026 DSR Archive" or "2026-10-30 Daily DSR"
+  reportLabel           String // e.g. "Brenham July 2026 DSR Archive" or "2026-10-30 Daily DSR"
   isMonthlySummary      Boolean          @default(false)
   grossSales            Float            @default(0)
   discounts             Float            @default(0)
@@ -771,7 +848,7 @@ model DsrPayment {
   id               String  @id @default(uuid())
   dsrDayId         String
   dsrDay           DsrDay  @relation(fields: [dsrDayId], references: [id], onDelete: Cascade)
-  paymentType      String  // Cash, Visa, Master Card, Amex, Discover, Debit, Gift Card, WebPayment, Door Dash, Doordash VRB, Uber Eats, GrubHub (FR-4.02)
+  paymentType      String // Cash, Visa, Master Card, Amex, Discover, Debit, Gift Card, WebPayment, Door Dash, Doordash VRB, Uber Eats, GrubHub (FR-4.02)
   isDeliveryTender Boolean @default(false)
   count            Int     @default(0)
   amount           Float   @default(0)
@@ -792,7 +869,7 @@ model DsrDiscount {
   id               String  @id @default(uuid())
   dsrDayId         String
   dsrDay           DsrDay  @relation(fields: [dsrDayId], references: [id], onDelete: Cascade)
-  code             String  // AARP 15%, Military, Police, MGR Meals, EMP MEAL DIS, Rewards in-store, Walk Out (FR-4.04)
+  code             String // AARP 15%, Military, Police, MGR Meals, EMP MEAL DIS, Rewards in-store, Walk Out (FR-4.04)
   count            Int     @default(0)
   amount           Float   @default(0)
   exceedsThreshold Boolean @default(false)
@@ -803,9 +880,9 @@ model DeliveryPayout {
   storeId                String
   store                  Store           @relation(fields: [storeId], references: [id], onDelete: Cascade)
   weekId                 String?
-  platform               String          // DOORDASH, UBEREATS, GRUBHUB (FR-4.07, FR-4.09)
-  brand                  String          // Denny's, Burger Den, MeltDown, Banda Burrito
-  merchantStoreId        String          // Mapped to Store # (FR-4.07)
+  platform               String // DOORDASH, UBEREATS, GRUBHUB (FR-4.07, FR-4.09)
+  brand                  String // Denny's, Burger Den, MeltDown, Banda Burrito
+  merchantStoreId        String // Mapped to Store # (FR-4.07)
   payoutDate             DateTime
   subtotal               Float           @default(0)
   tax                    Float           @default(0)
@@ -846,55 +923,57 @@ model DeliveryOrder {
 }
 
 model DfoInvoice {
-  id                   String           @id @default(uuid())
-  storeId              String
-  store                Store            @relation(fields: [storeId], references: [id], onDelete: Cascade)
-  weekId               String?
-  restaurantNo         String           // e.g. "248615" for Brookshire #8615 (FR-4.12)
-  invoiceNo            String           @unique
-  invoiceDate          DateTime
-  salesBase            Float            // e.g. 28132.49 for Brookshire 06/24/2026 (Section 9.3 AC-3)
-  dsrNetSalesCompare   Float            @default(0) // DSR Net Sales for same week (FR-4.13)
-  royaltyRate          Float            @default(4.5)
-  royaltyCalculated    Float            // 4.5% of salesBase = 1265.96
-  royaltyBilled        Float
-  advertisingRate      Float            @default(3.0)
+  id                    String           @id @default(uuid())
+  storeId               String
+  store                 Store            @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  weekId                String?
+  restaurantNo          String // e.g. "248615" for Brookshire #8615 (FR-4.12)
+  invoiceNo             String           @unique
+  invoiceDate           DateTime
+  salesBase             Float // e.g. 28132.49 for Brookshire 06/24/2026 (Section 9.3 AC-3)
+  dsrNetSalesCompare    Float            @default(0) // DSR Net Sales for same week (FR-4.13)
+  royaltyRate           Float            @default(4.5)
+  royaltyCalculated     Float // 4.5% of salesBase = 1265.96
+  royaltyBilled         Float
+  advertisingRate       Float            @default(3.0)
   advertisingCalculated Float
-  advertisingBilled    Float
-  bbfRate              Float            @default(1.0)
-  bbfCalculated        Float
-  bbfBilled            Float
-  totalInvoiceAmount   Float
-  hasVarianceFlag      Boolean          @default(false) // FR-4.13 variance check
-  varianceNotes        String?
-  createdAt            DateTime         @default(now())
-  lines                DfoInvoiceLine[]
+  advertisingBilled     Float
+  bbfRate               Float            @default(1.0)
+  bbfCalculated         Float
+  bbfBilled             Float
+  totalInvoiceAmount    Float
+  hasVarianceFlag       Boolean          @default(false) // FR-4.13 variance check
+  varianceNotes         String?
+  createdAt             DateTime         @default(now())
+  lines                 DfoInvoiceLine[]
 }
 
 model DfoInvoiceLine {
   id          String     @id @default(uuid())
   invoiceId   String
   invoice     DfoInvoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
-  lineType    String     // ROYALTY_4_5, ADVERTISING_3_0, BBF_1_0, HELP_DESK, CONVERSENOW_CALL_CENTER, FISERV_DEBIT_PIN, TRANSARMOR, VERIFONE, OLO_SUBSCRIPTION, XENIAL_POS_MAINT, PILOT_FLYING_J_PCT_RENT
+  lineType    String // ROYALTY_4_5, ADVERTISING_3_0, BBF_1_0, HELP_DESK, CONVERSENOW_CALL_CENTER, FISERV_DEBIT_PIN, TRANSARMOR, VERIFONE, OLO_SUBSCRIPTION, XENIAL_POS_MAINT, PILOT_FLYING_J_PCT_RENT
   description String
   ratePct     Float?
   amount      Float
 }
 
 model GlAccount {
-  id          String    @id @default(uuid())
-  code        String    @unique
+  id          String            @id @default(uuid())
+  code        String            @unique
   name        String
-  section     String    // Revenue, COGS, Denny's Corporate Fees, Payroll and Benefits, Occupancy, Utilities, Insurance, Technology and POS, Advertising, Platform and Processing Fees, Software, Supplies and Maintenance, Other Operating, Non-Operating (FR-4.15)
-  isOperating Boolean   @default(true)
+  section     String // Revenue, COGS, Denny's Corporate Fees, Payroll and Benefits, Occupancy, Utilities, Insurance, Technology and POS, Advertising, Platform and Processing Fees, Software, Supplies and Maintenance, Other Operating, Non-Operating (FR-4.15)
+  isOperating Boolean           @default(true)
+  active      Boolean           @default(true)
   bankTxns    BankTxn[]
+  categories  ExpenseCategory[]
 }
 
 model BankAccount {
   id             String    @id @default(uuid())
   entityId       String
   entity         Entity    @relation(fields: [entityId], references: [id], onDelete: Cascade)
-  bankName       String    // Brenham National Bank, Simmons Bank, PNC Bank, Stellar Bank, American Express Corporate
+  bankName       String // Brenham National Bank, Simmons Bank, PNC Bank, Stellar Bank, American Express Corporate
   accountType    String    @default("CHECKING") // CHECKING, CREDIT_CARD
   last4          String
   currentBalance Float     @default(0)
@@ -912,11 +991,11 @@ model BankTxn {
   date                  DateTime
   payee                 String
   description           String
-  amount                Float       // Positive = Deposit/Revenue, Negative = Expense/Debit
+  amount                Float // Positive = Deposit/Revenue, Negative = Expense/Debit
   glAccountId           String?
   glAccount             GlAccount?  @relation(fields: [glAccountId], references: [id])
-  autoCategorizedByRule String?     // e.g. "McLane -> Food COGS", "ADP -> Payroll" (FR-4.14)
-  matchedObjectType     String?     // DELIVERY_PAYOUT, CASH_DEPOSIT, DFO_INVOICE, VENDOR_INVOICE, PAYROLL_RUN
+  autoCategorizedByRule String? // e.g. "McLane -> Food COGS", "ADP -> Payroll" (FR-4.14)
+  matchedObjectType     String? // DELIVERY_PAYOUT, CASH_DEPOSIT, DFO_INVOICE, VENDOR_INVOICE, PAYROLL_RUN
   matchedObjectId       String?
   reconciled            Boolean     @default(true)
   createdAt             DateTime    @default(now())
@@ -927,12 +1006,12 @@ model EntityOwner {
   entityId         String
   entity           Entity    @relation(fields: [entityId], references: [id], onDelete: Cascade)
   ownerName        String
-  ownershipPct     Float     // e.g. 100.0 or 80.0 / 20.0
+  ownershipPct     Float // e.g. 100.0 or 80.0 / 20.0
   shareClass       String    @default("Membership Units / Common")
   effectiveOn      DateTime
   endedOn          DateTime?
   transferStatus   String    @default("ACTIVE") // ACTIVE, PLANNED_TRANSFER, HISTORICAL (FR-4.20)
-  transferNotes    String?   // e.g. "Planned 15% membership share transfer in Buckwise LLC"
+  transferNotes    String? // e.g. "Planned 15% membership share transfer in Buckwise LLC"
   documentFileName String?
   k1SupportNotes   String?
 }
@@ -945,8 +1024,8 @@ model KpiSnapshot {
   id                  String   @id @default(uuid())
   storeId             String
   store               Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
-  monthLabel          String   // e.g. "2026-10"
-  quintile            Int      @default(2)      // 1 (Top) .. 5 (Bottom) (FR-5.01)
+  monthLabel          String // e.g. "2026-10"
+  quintile            Int      @default(2) // 1 (Top) .. 5 (Bottom) (FR-5.01)
   auv                 Float    @default(1650000)
   l12mSales           Float    @default(1620000)
   compSalesPct        Float    @default(4.2)
@@ -968,18 +1047,18 @@ model KpiSnapshot {
 }
 
 model SpeedOfServiceLog {
-  id                     String   @id @default(uuid())
+  id                     String @id @default(uuid())
   storeId                String
-  store                  Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
-  daypart                String   // Breakfast, Lunch, Dinner, Late Night (FR-5.02, FR-5.03)
-  tableTurnMin           Float    // Standard <= 40 min
-  ticketTimeMin          Float    // Standard <= 11 min
-  cookTimeMin            Float    // Standard <= 10 min
-  winTheWeekendTicketMin Float    // Weekend benchmark
-  hourlyChecks           Int      @default(28)
-  hourlySales            Float    @default(495.0)
-  checkAvg               Float    @default(17.68)
-  wowChangePct           Float    @default(3.4)
+  store                  Store  @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  daypart                String // Breakfast, Lunch, Dinner, Late Night (FR-5.02, FR-5.03)
+  tableTurnMin           Float // Standard <= 40 min
+  ticketTimeMin          Float // Standard <= 11 min
+  cookTimeMin            Float // Standard <= 10 min
+  winTheWeekendTicketMin Float // Weekend benchmark
+  hourlyChecks           Int    @default(28)
+  hourlySales            Float  @default(495.0)
+  checkAvg               Float  @default(17.68)
+  wowChangePct           Float  @default(3.4)
 }
 
 model GuestReview {
@@ -989,7 +1068,7 @@ model GuestReview {
   source         String   @default("Google Business Profile")
   date           DateTime
   reviewerName   String
-  stars          Int      // 1..5 (FR-5.04)
+  stars          Int // 1..5 (FR-5.04)
   serviceScore   Int      @default(4)
   foodScore      Int      @default(4)
   text           String
@@ -1003,7 +1082,7 @@ model StoreAudit {
   id            String         @id @default(uuid())
   storeId       String
   store         Store          @relation(fields: [storeId], references: [id], onDelete: Cascade)
-  auditType     String         // Steritech Brand Protection, RRA, Fire & Life Safety, Health Department (FR-5.05)
+  auditType     String // Steritech Brand Protection, RRA, Fire & Life Safety, Health Department (FR-5.05)
   auditDate     DateTime
   score         Float
   criticalCount Int            @default(0)
@@ -1016,7 +1095,7 @@ model AuditFinding {
   id               String     @id @default(uuid())
   auditId          String
   audit            StoreAudit @relation(fields: [auditId], references: [id], onDelete: Cascade)
-  priority         String     // FIRST, SECOND, THIRD (FR-5.05)
+  priority         String // FIRST, SECOND, THIRD (FR-5.05)
   repeatFinding    Boolean    @default(false)
   findingText      String
   correctiveAction String
@@ -1031,7 +1110,7 @@ model ActionPlanTask {
   id          String    @id @default(uuid())
   storeId     String
   store       Store     @relation(fields: [storeId], references: [id], onDelete: Cascade)
-  sourceType  String    // KPI_RED, AUDIT_CRITICAL, REVIEW_THEME (FR-5.06)
+  sourceType  String // KPI_RED, AUDIT_CRITICAL, REVIEW_THEME (FR-5.06)
   sourceRef   String?
   title       String
   description String
@@ -1046,7 +1125,7 @@ model Equipment {
   id            String      @id @default(uuid())
   storeId       String
   store         Store       @relation(fields: [storeId], references: [id], onDelete: Cascade)
-  unitName      String      // e.g. "Convection Double Oven", "Walk-In Freezer Compressor", "Taylor Shake Machine" (FR-5.07)
+  unitName      String // e.g. "Convection Double Oven", "Walk-In Freezer Compressor", "Taylor Shake Machine" (FR-5.07)
   maker         String
   modelNo       String
   serialNo      String
@@ -1054,7 +1133,7 @@ model Equipment {
   purchasedOn   DateTime
   invoiceNo     String?
   vendor        String
-  warrantyEndOn DateTime    // e.g. 30 months from install (FR-5.07)
+  warrantyEndOn DateTime // e.g. 30 months from install (FR-5.07)
   status        String      @default("OPERATIONAL") // OPERATIONAL, NEEDS_REPAIR, UNDER_WARRANTY_CLAIM
   workOrders    WorkOrder[]
 }
@@ -1065,7 +1144,7 @@ model WorkOrder {
   store            Store      @relation(fields: [storeId], references: [id], onDelete: Cascade)
   equipmentId      String?
   equipment        Equipment? @relation(fields: [equipmentId], references: [id])
-  issueDescription String     // FR-5.08
+  issueDescription String // FR-5.08
   vendorDispatched String
   cost             Float      @default(0)
   downtimeHours    Float      @default(0)
@@ -1076,73 +1155,73 @@ model WorkOrder {
 }
 
 model InsurancePolicy {
-  id           String           @id @default(uuid())
-  entityId     String
-  entity       Entity           @relation(fields: [entityId], references: [id], onDelete: Cascade)
-  carrier      String           // e.g. Travelers, Texas Mutual, Hartford (FR-5.18)
-  broker       String           @default("McGriff Insurance Services")
-  policyNo     String           @unique
-  coverageType String           // Property & Equipment Breakdown, General Liability, Spoilage & Business Income, Workers' Compensation (CAH TX)
-  limitAmount  Float
-  deductible   Float
+  id            String           @id @default(uuid())
+  entityId      String
+  entity        Entity           @relation(fields: [entityId], references: [id], onDelete: Cascade)
+  carrier       String // e.g. Travelers, Texas Mutual, Hartford (FR-5.18)
+  broker        String           @default("McGriff Insurance Services")
+  policyNo      String           @unique
+  coverageType  String // Property & Equipment Breakdown, General Liability, Spoilage & Business Income, Workers' Compensation (CAH TX)
+  limitAmount   Float
+  deductible    Float
   annualPremium Float
-  renewsOn     DateTime
-  notes        String?
-  claims       InsuranceClaim[]
+  renewsOn      DateTime
+  notes         String?
+  claims        InsuranceClaim[]
 }
 
 model InsuranceClaim {
-  id              String           @id @default(uuid())
-  storeId         String
-  store           Store            @relation(fields: [storeId], references: [id], onDelete: Cascade)
-  policyId        String?
-  policy          InsurancePolicy? @relation(fields: [policyId], references: [id])
-  incidentDate    DateTime
-  title           String           // FR-5.09
+  id                String           @id @default(uuid())
+  storeId           String
+  store             Store            @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  policyId          String?
+  policy            InsurancePolicy? @relation(fields: [policyId], references: [id])
+  incidentDate      DateTime
+  title             String // FR-5.09
   equipmentAffected String?
-  spoilageSummary String?          // Linked to Phase 2 waste log
-  lostSalesDays   Float            @default(0)
-  insurer         String
-  adjusterName    String?
-  deductible      Float            @default(2500)
-  amountClaimed   Float
-  amountRecovered Float            @default(0)
-  status          String           @default("UNDER_REVIEW") // OPEN, UNDER_REVIEW, SETTLED_PAID
+  spoilageSummary   String? // Linked to Phase 2 waste log
+  lostSalesDays     Float            @default(0)
+  insurer           String
+  adjusterName      String?
+  deductible        Float            @default(2500)
+  amountClaimed     Float
+  amountRecovered   Float            @default(0)
+  status            String           @default("UNDER_REVIEW") // OPEN, UNDER_REVIEW, SETTLED_PAID
 }
 
 model ApprovedVendor {
   id            String    @id @default(uuid())
-  vendorName    String    // NuCO2, Ecolab, Comcast, AT&T, Coca-Cola, Solink, Hood Cleaning, Fire Protection (FR-5.10)
-  category      String    // CO2 & Beverage Gas, Sanitation & Chemicals, Telecom/ISP, Video Security, Hood & Fire Safety
+  vendorName    String // NuCO2, Ecolab, Comcast, AT&T, Coca-Cola, Solink, Hood Cleaning, Fire Protection (FR-5.10)
+  category      String // CO2 & Beverage Gas, Sanitation & Chemicals, Telecom/ISP, Video Security, Hood & Fire Safety
   accountNo     String
   contactInfo   String
   contractEndOn DateTime?
-  storePricing  Json      // Cross-store price comparison map (e.g. NuCO2 case #8105719 across stores)
+  storePricing  Json // Cross-store price comparison map (e.g. NuCO2 case #8105719 across stores)
 }
 
 model PermitLicense {
-  id          String   @id @default(uuid())
-  storeId     String
-  store       Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
-  permitType  String   // Health Permit, Sales Tax Permit, Fire Inspection, Certificate of Occupancy, Food Manager Certificate (FR-5.11)
-  licenseNo   String
-  holderName  String?
-  issuedBy    String
-  expiresOn   DateTime
-  fileName    String?
+  id         String   @id @default(uuid())
+  storeId    String
+  store      Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  permitType String // Health Permit, Sales Tax Permit, Fire Inspection, Certificate of Occupancy, Food Manager Certificate (FR-5.11)
+  licenseNo  String
+  holderName String?
+  issuedBy   String
+  expiresOn  DateTime
+  fileName   String?
 }
 
 model StoreLease {
   id               String   @id @default(uuid())
   storeId          String
   store            Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
-  landlord         String   // e.g. "Pilot Travel Centers LLC / Flying J" (#8594 Tulsa), "Detering Woodridge" (FR-5.17)
+  landlord         String // e.g. "Pilot Travel Centers LLC / Flying J" (#8594 Tulsa), "Detering Woodridge" (FR-5.17)
   tenantEntityName String
   startOn          DateTime
   endOn            DateTime
-  renewalOptions   String   // e.g. "Two 5-year renewal options"
+  renewalOptions   String // e.g. "Two 5-year renewal options"
   baseRentMonthly  Float
-  pctRentRule      String   // e.g. "6.0% over natural breakpoint"
+  pctRentRule      String // e.g. "6.0% over natural breakpoint"
   assignmentStatus String   @default("ASSIGNED_EXECUTED") // PENDING_CONSENT, ASSIGNED_EXECUTED, OWNED_REAL_ESTATE
   consentDocName   String?
   keyDateReminder  String?
@@ -1153,7 +1232,7 @@ model VaultDocument {
   entityId   String
   entity     Entity    @relation(fields: [entityId], references: [id], onDelete: Cascade)
   storeNo    String?
-  docType    String    // LEASE_ASSIGNMENT, APA_PURCHASE, INSURANCE_POLICY, FRANCHISE_AGREEMENT_FDD, TAX_RETURN_1120S (FR-5.12)
+  docType    String // LEASE_ASSIGNMENT, APA_PURCHASE, INSURANCE_POLICY, FRANCHISE_AGREEMENT_FDD, TAX_RETURN_1120S (FR-5.12)
   title      String
   fileName   String
   tags       String[]
@@ -1162,30 +1241,30 @@ model VaultDocument {
 }
 
 model MarketingCampaign {
-  id               String   @id @default(uuid())
-  storeId          String
-  store            Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
-  name             String   // e.g. "College Station #7631 4-Week Post-Remodel Relaunch", "Brenham #7916 Google Ads Local Search" (FR-5.19)
-  channel          String   // Google Ads, Facebook/Instagram, Local University/TAMU, LED Highway Sign
-  launchPhase      String   // Week 1 Soft Relaunch, Week 2 Grand Banner, Week 3 BOGO Slam, Week 4 Sustain
-  startsOn         DateTime
-  endsOn           DateTime
-  budget           Float
-  spendToDate      Float
-  googleAdsClicks  Int      @default(0)
-  salesLiftPct     Float    @default(0)
-  guestLiftPct     Float    @default(0)
-  agencyContact    String?
-  status           String   @default("ACTIVE")
+  id              String   @id @default(uuid())
+  storeId         String
+  store           Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  name            String // e.g. "College Station #7631 4-Week Post-Remodel Relaunch", "Brenham #7916 Google Ads Local Search" (FR-5.19)
+  channel         String // Google Ads, Facebook/Instagram, Local University/TAMU, LED Highway Sign
+  launchPhase     String // Week 1 Soft Relaunch, Week 2 Grand Banner, Week 3 BOGO Slam, Week 4 Sustain
+  startsOn        DateTime
+  endsOn          DateTime
+  budget          Float
+  spendToDate     Float
+  googleAdsClicks Int      @default(0)
+  salesLiftPct    Float    @default(0)
+  guestLiftPct    Float    @default(0)
+  agencyContact   String?
+  status          String   @default("ACTIVE")
 }
 
 model MenuPriceItem {
   id               String   @id @default(uuid())
   storeId          String
   store            Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
-  plu              String   // Denny's 360 shell-pricing PLU (FR-5.13)
+  plu              String // Denny's 360 shell-pricing PLU (FR-5.13)
   itemName         String
-  category         String   // Slams, Burgers, Melts, Sides, Beverages
+  category         String // Slams, Burgers, Melts, Sides, Beverages
   previousPrice    Float
   newPrice         Float
   recommendedPrice Float
@@ -1193,22 +1272,273 @@ model MenuPriceItem {
 }
 
 model AcquisitionTarget {
-  id                  String   @id @default(uuid())
-  targetName          String   @unique // e.g. "Denny's Orange TX Acquisition", "Denny's South Main (Houston) Acquisition" (FR-5.20, FR-5.15)
-  city                String
-  state               String   @default("TX")
-  sellerName          String
-  status              String   @default("DUE_DILIGENCE") // LOI_SIGNED, DUE_DILIGENCE, CLOSING_CHECKLIST, CONVERTED_TO_STORE
-  ttmSales            Float
-  ttmStoreEbitda      Float
+  id                    String   @id @default(uuid())
+  targetName            String   @unique // e.g. "Denny's Orange TX Acquisition", "Denny's South Main (Houston) Acquisition" (FR-5.20, FR-5.15)
+  city                  String
+  state                 String   @default("TX")
+  sellerName            String
+  status                String   @default("DUE_DILIGENCE") // LOI_SIGNED, DUE_DILIGENCE, CLOSING_CHECKLIST, CONVERTED_TO_STORE
+  ttmSales              Float
+  ttmStoreEbitda        Float
   proposedPurchasePrice Float
-  loiTerms            String
-  remodelObligations  String
-  leaseSummary        String
-  dueDiligenceChecklist Json   // Checklist of seller info requested/received + FR-5.15 onboarding template items
-  createdAt           DateTime @default(now())
+  loiTerms              String
+  remodelObligations    String
+  leaseSummary          String
+  dueDiligenceChecklist Json // Checklist of seller info requested/received + FR-5.15 onboarding template items
+  createdAt             DateTime @default(now())
 }
 
+// ============================================================================
+// PLATFORM: RBAC, NOTIFICATIONS, ATTACHMENTS, MASTER DATA, HR & SCHEDULING
+// ============================================================================
 
+model Permission {
+  key         String           @id // e.g. "invoice.post"
+  module      String // e.g. "Accounts Payable"
+  label       String
+  description String?
+  sortOrder   Int              @default(0)
+  roles       RolePermission[]
+}
 
+model RoleDefinition {
+  id          String           @id @default(uuid())
+  key         String           @unique // system roles use the Role enum value (OWNER, GM, ...)
+  name        String
+  description String?
+  isSystem    Boolean          @default(false)
+  baseRole    Role // drives store visibility and approval authority
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+  permissions RolePermission[]
+  users       User[]
+}
 
+model RolePermission {
+  roleId        String
+  role          RoleDefinition @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permissionKey String
+  permission    Permission     @relation(fields: [permissionKey], references: [key], onDelete: Cascade)
+
+  @@id([roleId, permissionKey])
+}
+
+model Notification {
+  id        String    @id @default(uuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      String // PAID_OUT_PENDING, PAID_OUT_DECIDED, EXPENSE_PENDING, EXPENSE_DECIDED, RECAP_SUBMITTED, INVOICE_UPLOADED, SCHEDULE_PUBLISHED
+  title     String
+  body      String
+  link      String? // portal deep link, e.g. "/portal?tab=APPROVALS"
+  storeId   String?
+  readAt    DateTime?
+  emailedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId, readAt])
+}
+
+model Attachment {
+  id           String   @id @default(uuid())
+  objectType   String // PAID_OUT, EXPENSE_REQUEST, VENDOR_INVOICE, WASTE_LOG, WORK_ORDER
+  objectId     String
+  storeId      String?
+  fileName     String
+  mimeType     String
+  sizeBytes    Int
+  storageKey   String   @unique
+  uploadedById String?
+  uploadedBy   User?    @relation(fields: [uploadedById], references: [id])
+  createdAt    DateTime @default(now())
+
+  @@index([objectType, objectId])
+}
+
+model ApprovalRule {
+  id         String        @id @default(uuid())
+  objectType String // PAID_OUT, EXPENSE_REQUEST
+  level      ApprovalLevel
+  maxAmount  Float? // null = no upper limit
+  active     Boolean       @default(true)
+  updatedAt  DateTime      @updatedAt
+  updatedBy  String?
+
+  @@unique([objectType, level])
+}
+
+model Vendor {
+  id            String          @id @default(uuid())
+  name          String          @unique
+  type          String          @default("FOOD") // FOOD, PRODUCE, SERVICE, OTHER
+  contactName   String?
+  phone         String?
+  email         String?
+  address       String?
+  termsDays     Int             @default(14)
+  defaultGlCode String?
+  active        Boolean         @default(true)
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+  accounts      VendorAccount[]
+  invoices      VendorInvoice[]
+}
+
+model VendorAccount {
+  id        String   @id @default(uuid())
+  vendorId  String
+  vendor    Vendor   @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  storeId   String?
+  store     Store?   @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  accountNo String
+  notes     String?
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  @@unique([vendorId, accountNo])
+}
+
+model ExpenseCategory {
+  id          String     @id @default(uuid())
+  name        String     @unique
+  glAccountId String?
+  glAccount   GlAccount? @relation(fields: [glAccountId], references: [id])
+  active      Boolean    @default(true)
+  sortOrder   Int        @default(0)
+}
+
+model StoreHours {
+  id        String  @id @default(uuid())
+  storeId   String
+  store     Store   @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  dayOfWeek Int // 0 = Sunday .. 6 = Saturday
+  opensAt   String  @default("06:00")
+  closesAt  String  @default("22:00")
+  open24h   Boolean @default(false)
+  closed    Boolean @default(false)
+
+  @@unique([storeId, dayOfWeek])
+}
+
+model JobTitle {
+  id          String  @id @default(uuid())
+  code        String  @unique // matches EmployeeJob.jobCode
+  name        String
+  department  String  @default("FOH") // FOH, BOH, MGMT
+  tipped      Boolean @default(false)
+  defaultRate Float   @default(0)
+  active      Boolean @default(true)
+  sortOrder   Int     @default(0)
+}
+
+// Admin-editable overrides for the Dashboard's module cards (frontend TabKey
+// per key). Security (who can see a module) and icon stay hardcoded in the
+// frontend's MODULE_CATALOG — this only controls visibility and display text,
+// same soft-toggle convention as every other lookup table here (no delete).
+model DashboardCardConfig {
+  id        String  @id @default(uuid())
+  key       String  @unique
+  label     String? // null = use the frontend's default en/es label
+  active    Boolean @default(true)
+  sortOrder Int     @default(0)
+}
+
+model EmployeeStatusHistory {
+  id          String   @id @default(uuid())
+  employeeId  String
+  employee    Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  fromStatus  String?
+  toStatus    String
+  effectiveOn DateTime
+  reason      String?
+  changedById String?
+  createdAt   DateTime @default(now())
+}
+
+model EmployeeJobRateHistory {
+  id          String   @id @default(uuid())
+  employeeId  String
+  employee    Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  jobCode     String
+  oldRate     Float?
+  newRate     Float
+  effectiveOn DateTime
+  reason      String?
+  changedById String?
+  createdAt   DateTime @default(now())
+}
+
+model EmployeeWeeklySalary {
+  id          String    @id @default(uuid())
+  employeeId  String
+  employee    Employee  @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  amount      Float
+  effectiveOn DateTime
+  endedOn     DateTime?
+  notes       String?
+  createdById String?
+  createdAt   DateTime  @default(now())
+}
+
+model ScheduleWeek {
+  id            String    @id @default(uuid())
+  storeId       String
+  store         Store     @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  weekId        String
+  status        String    @default("DRAFT") // DRAFT, PUBLISHED
+  publishedAt   DateTime?
+  publishedById String?
+  notes         String?
+  updatedAt     DateTime  @updatedAt
+
+  @@unique([storeId, weekId])
+}
+
+// ============================================================================
+// LABOR & FOOD COST BUDGETS (set by Owner / Director of Operations)
+// ============================================================================
+
+/// Projected sales and the labor / food cost budgets for one store's Denny's week.
+model WeeklyBudget {
+  id             String     @id @default(uuid())
+  storeId        String
+  store          Store      @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  weekId         String
+  week           DennysWeek @relation(fields: [weekId], references: [id], onDelete: Cascade)
+  projectedSales Float
+  laborPct       Float
+  laborBudget    Float // projectedSales x laborPct
+  foodPct        Float
+  foodBudget     Float // projectedSales x foodPct
+  notes          String?
+  setById        String?
+  setByName      String?
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+
+  @@unique([storeId, weekId])
+}
+
+/// A GM's request to schedule more labor than the week's budget allows.
+model LaborBudgetApproval {
+  id              String     @id @default(uuid())
+  storeId         String
+  store           Store      @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  weekId          String
+  week            DennysWeek @relation(fields: [weekId], references: [id], onDelete: Cascade)
+  requestedById   String
+  requestedByName String
+  scheduledLabor  Float // scheduled labor $ when requested
+  laborBudget     Float // budget $ when requested
+  overage         Float
+  reason          String
+  status          String     @default("PENDING") // PENDING, APPROVED, REJECTED, CANCELLED
+  approvedLimit   Float? // labor $ allowed by the approval
+  decidedById     String?
+  decidedByName   String?
+  decidedAt       DateTime?
+  decisionComment String?
+  createdAt       DateTime   @default(now())
+
+  @@index([storeId, weekId])
+}

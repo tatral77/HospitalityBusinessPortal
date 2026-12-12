@@ -2,10 +2,14 @@ import { Body, Controller, Delete, Get, Param, Patch, Post, Request, UseGuards }
 import { Role } from '@prisma/client';
 import { AuthService } from './auth.service';
 import { JwtAuthGuard } from './jwt-auth.guard';
+import { RbacService } from '../rbac/rbac.service';
 
 @Controller('auth')
 export class AuthController {
-  constructor(private readonly authService: AuthService) {}
+  constructor(
+    private readonly authService: AuthService,
+    private readonly rbac: RbacService,
+  ) {}
 
   @Post('login')
   async login(@Body() body: { email: string; password: string; mfaCode?: string }) {
@@ -30,7 +34,11 @@ export class AuthController {
   @UseGuards(JwtAuthGuard)
   @Get('me')
   async me(@Request() req: any) {
-    return this.authService.getUserById(req.user.id);
+    const [user, access] = await Promise.all([
+      this.authService.getUserById(req.user.id),
+      this.rbac.describeMe(req.user),
+    ]);
+    return { ...user, roleName: access.roleName, permissions: access.permissions };
   }
 
   @UseGuards(JwtAuthGuard)
@@ -43,6 +51,24 @@ export class AuthController {
   @Get('signup-requests')
   async listSignupRequests() {
     return this.authService.listSignupRequests();
+  }
+
+  /** Admin-direct creation (no self-signup round trip) — Owner/Director of Ops only, enforced in the service. */
+  @UseGuards(JwtAuthGuard)
+  @Post('users')
+  async createUser(
+    @Request() req: any,
+    @Body()
+    body: {
+      email: string;
+      name: string;
+      password: string;
+      role: Role;
+      storeIds?: string[];
+      homeStoreId?: string;
+    },
+  ) {
+    return this.authService.createUser(req.user, body);
   }
 
   @UseGuards(JwtAuthGuard)
