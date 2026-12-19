@@ -42,6 +42,8 @@ import {
   Calculator,
 } from 'lucide-react';
 import { apiFetch, apiUpload, can, clearToken, getToken, setToken } from '@/lib/api';
+import { dennysYearOf } from '@/lib/dennysYear';
+import { DEMO_MODE, DEMO_PASSWORD, QUICK_SWITCH_USERS } from '@/lib/demo';
 import NotificationBell from '@/components/NotificationBell';
 import ApprovalsView from '@/components/ApprovalsView';
 import PayablesView from '@/components/PayablesView';
@@ -117,17 +119,9 @@ const MODULE_CATALOG: { key: TabKey; en: string; es: string; badge: string; icon
   { key: 'ADMIN', en: 'Stores, Users & Audit', es: 'Tiendas, Usuarios y Auditoría', badge: 'Admin', icon: Settings, show: () => true },
 ];
 
-const PORTAL_YEAR = new Date().getFullYear();
-
-const QUICK_SWITCH_USERS = [
-  { label: 'Owner (Shahzad)', email: 'owner@lonestarhospitality.com' },
-  { label: 'Dir of Ops (Tariq)', email: 'dirops@lonestarhospitality.com' },
-  { label: 'Accountant (Elena)', email: 'accountant@lonestarhospitality.com' },
-  { label: 'Dual-Store GM (Carlos #7916/#8615)', email: 'gm.brenham@lonestarhospitality.com' },
-  { label: 'GM+MUM (Angela #7631/#8594)', email: 'gm.collegestation@lonestarhospitality.com' },
-  { label: 'GM Lake Charles (Renee #9318)', email: 'gm.lakecharles@lonestarhospitality.com' },
-  { label: 'Shift Mgr (David #7916)', email: 'shift.brenham@lonestarhospitality.com' },
-];
+const PORTAL_YEAR = dennysYearOf();
+// Header year choices: last year (history) through three years ahead (planning).
+const YEAR_OPTIONS = [PORTAL_YEAR - 1, PORTAL_YEAR, PORTAL_YEAR + 1, PORTAL_YEAR + 2, PORTAL_YEAR + 3];
 
 function fmtCurrency(val: number | undefined | null): string {
   const n = Number(val || 0);
@@ -168,6 +162,7 @@ export default function PortalPage() {
   // Selection state
   const [selectedStoreId, setSelectedStoreId] = useState<string>('');
   const [selectedWeekId, setSelectedWeekId] = useState<string>('');
+  const [selectedYear, setSelectedYear] = useState<number>(PORTAL_YEAR);
 
   // Tab 1: Portfolio Dashboard state
   const [dashboardData, setDashboardData] = useState<any>(null);
@@ -361,6 +356,26 @@ export default function PortalPage() {
     }
   }
 
+  /** Header Year dropdown: load that year's Denny's weeks and pick the current week
+   * (this year) or the same week number as the one selected now (other years). */
+  async function changeYear(year: number) {
+    const refWeekNo = weeks.find((w) => w.id === selectedWeekId)?.weekNo;
+    try {
+      const list = await apiFetch(`/master/weeks?year=${year}`);
+      const nowMs = Date.now();
+      const pick =
+        (year === PORTAL_YEAR &&
+          list.find((w: any) => new Date(w.startsAt).getTime() <= nowMs && nowMs < new Date(w.endsAt).getTime())) ||
+        list.find((w: any) => w.weekNo === refWeekNo) ||
+        list[0];
+      setSelectedYear(year);
+      setWeeks(list);
+      if (pick) setSelectedWeekId(pick.id);
+    } catch (err: any) {
+      showMessage('err', err.message || 'Failed to load the weeks for that year');
+    }
+  }
+
   // Reload active tab data when store/week/tab changes
   useEffect(() => {
     if (!selectedWeekId || !user) return;
@@ -385,7 +400,7 @@ export default function PortalPage() {
         loadMonthlyView(selectedStoreId, selectedMonth);
       }
     }
-  }, [activeTab, selectedStoreId, summarySubView, selectedMonth, user]);
+  }, [activeTab, selectedStoreId, summarySubView, selectedMonth, selectedYear, user]);
 
   useEffect(() => {
     if (!user) return;
@@ -402,7 +417,7 @@ export default function PortalPage() {
     try {
       const res = await apiFetch('/auth/login', {
         method: 'POST',
-        body: JSON.stringify({ email, password: 'Dennys2026!', mfaCode: '123456' }),
+        body: JSON.stringify({ email, password: DEMO_PASSWORD, mfaCode: '123456' }),
       });
       setToken(res.accessToken);
       localStorage.setItem('dennys_ops_user', JSON.stringify(res.user));
@@ -800,7 +815,7 @@ export default function PortalPage() {
 
   async function loadYearlySummary(storeId: string) {
     try {
-      const data = await apiFetch(`/recaps/store/${storeId}/summary?year=${PORTAL_YEAR}`);
+      const data = await apiFetch(`/recaps/store/${storeId}/summary?year=${selectedYear}`);
       setYearlySummary(data);
     } catch (err: any) {
       showMessage('err', err.message);
@@ -809,7 +824,7 @@ export default function PortalPage() {
 
   async function loadMonthlyView(storeId: string, month: number) {
     try {
-      const data = await apiFetch(`/recaps/store/${storeId}/monthly?year=${PORTAL_YEAR}&month=${month}`);
+      const data = await apiFetch(`/recaps/store/${storeId}/monthly?year=${selectedYear}&month=${month}`);
       setMonthlyData(data);
     } catch (err: any) {
       showMessage('err', err.message);
@@ -1081,7 +1096,8 @@ export default function PortalPage() {
 
           {/* Store & Week Global Selectors + Role Switcher + EN/ES Toggle */}
           <div className="flex flex-wrap items-center gap-2">
-            {/* Quick Role Switcher for Demo / Testing */}
+            {/* Role switcher for testing: development only, never in a production build */}
+            {DEMO_MODE && (
             <select
               value={user?.email || ''}
               onChange={(e) => quickSwitchUser(e.target.value)}
@@ -1094,6 +1110,7 @@ export default function PortalPage() {
                 </option>
               ))}
             </select>
+            )}
 
             {/* Store Selector */}
             <select
@@ -1104,6 +1121,21 @@ export default function PortalPage() {
               {stores.map((s) => (
                 <option key={s.id} value={s.id}>
                   #{s.storeNo} - {s.city}, {s.state} ({s.entity?.adpCompanyCode})
+                </option>
+              ))}
+            </select>
+
+            {/* Year Selector — fills the week list with that year's Denny's weeks */}
+            <select
+              value={selectedYear}
+              onChange={(e) => changeYear(Number(e.target.value))}
+              className="text-xs bg-slate-800 text-white border border-slate-700 rounded-lg px-2.5 py-1.5 font-semibold"
+              title="Year"
+              aria-label="Year"
+            >
+              {YEAR_OPTIONS.map((y) => (
+                <option key={y} value={y}>
+                  {y}
                 </option>
               ))}
             </select>
@@ -2428,7 +2460,7 @@ export default function PortalPage() {
               <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 space-y-4">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-3">
-                    <label className="text-xs font-bold text-slate-700">Calendar Month (2026):</label>
+                    <label className="text-xs font-bold text-slate-700">Calendar Month ({selectedYear}):</label>
                     <select
                       value={selectedMonth}
                       onChange={(e) => setSelectedMonth(Number(e.target.value))}
@@ -2436,7 +2468,7 @@ export default function PortalPage() {
                     >
                       {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((m) => (
                         <option key={m} value={m}>
-                          Month {m} / 2026
+                          Month {m} / {selectedYear}
                         </option>
                       ))}
                     </select>

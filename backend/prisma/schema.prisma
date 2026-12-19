@@ -124,6 +124,8 @@ model Store {
   scheduleWeeks      ScheduleWeek[]
   weeklyBudgets      WeeklyBudget[]
   laborApprovals     LaborBudgetApproval[]
+  forecastUploads    SalesForecastUpload[]
+  forecasts          SalesForecast[]
 }
 
 model User {
@@ -209,6 +211,7 @@ model DennysWeek {
   invoices       VendorInvoice[]
   budgets        WeeklyBudget[]
   laborApprovals LaborBudgetApproval[]
+  forecasts      SalesForecast[]
 
   @@unique([year, weekNo])
 }
@@ -557,6 +560,7 @@ model InventoryCount {
   costOfFoodUsed                    Float                @default(0)
   foodCostPct                       Float                @default(0)
   nonFoodPct                        Float                @default(0)
+  preparedBy                        String? // Who is taking inventory this month (Excel Summary tab's "Prepared By")
   countedByFreezer                  String?
   countedByCooler                   String?
   countedByDry                      String?
@@ -1541,4 +1545,42 @@ model LaborBudgetApproval {
   createdAt       DateTime   @default(now())
 
   @@index([storeId, weekId])
+}
+
+/// One uploaded sales forecast file for one store.
+model SalesForecastUpload {
+  id             String          @id @default(uuid())
+  storeId        String
+  store          Store           @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  fileName       String
+  forecastYear   Int
+  uploadedById   String?
+  uploadedByName String?
+  createdAt      DateTime        @default(now())
+  rows           SalesForecast[]
+
+  @@index([storeId, createdAt])
+}
+
+/// A store's forecast sales for one week. A newer upload for the same week turns
+/// `active` off here and keeps the row as history. A partial unique index (see the
+/// migration) allows only one active row per store and week.
+model SalesForecast {
+  id           String              @id @default(uuid())
+  uploadId     String
+  upload       SalesForecastUpload @relation(fields: [uploadId], references: [id], onDelete: Cascade)
+  storeId      String
+  store        Store               @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  weekId       String
+  week         DennysWeek          @relation(fields: [weekId], references: [id], onDelete: Cascade)
+  priorBase    Float? // the year before, same week
+  conservative Float
+  base         Float
+  optimistic   Float
+  selected     Float // the scenario the plan is built on
+  active       Boolean             @default(true)
+  createdAt    DateTime            @default(now())
+
+  @@index([storeId, weekId])
+  @@index([uploadId])
 }

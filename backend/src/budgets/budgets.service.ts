@@ -79,7 +79,7 @@ export class BudgetsService {
       this.weekRange(q.fromWeekId, q.toWeekId),
     ]);
     const weekIds = weeks.map((w) => w.id);
-    const [budgets, recaps, labor] = await Promise.all([
+    const [budgets, recaps, labor, forecasts] = await Promise.all([
       this.prisma.weeklyBudget.findMany({ where: { storeId: { in: q.storeIds }, weekId: { in: weekIds } } }),
       this.prisma.weeklyRecap.findMany({
         where: { storeId: { in: q.storeIds }, weekId: { in: weekIds } },
@@ -89,6 +89,10 @@ export class BudgetsService {
         by: ['storeId', 'weekId'],
         where: { storeId: { in: q.storeIds }, weekId: { in: weekIds } },
         _sum: { laborCost: true },
+      }),
+      this.prisma.salesForecast.findMany({
+        where: { storeId: { in: q.storeIds }, weekId: { in: weekIds }, active: true },
+        select: { storeId: true, weekId: true, conservative: true, base: true, optimistic: true, selected: true },
       }),
     ]);
     const suggestionCache = new Map<string, number | null>();
@@ -109,6 +113,7 @@ export class BudgetsService {
           saved: !!b,
           projectedSales: b?.projectedSales ?? null,
           suggestedSales: suggestionCache.get(key) ?? null,
+          forecast: forecasts.find((x) => x.storeId === s.id && x.weekId === w.id) ?? null,
           laborPct: b?.laborPct ?? s.targetLaborPct,
           laborBudget: b?.laborBudget ?? null,
           foodPct: b?.foodPct ?? s.targetFoodPct,

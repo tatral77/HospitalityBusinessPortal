@@ -97,6 +97,7 @@ powershell -ExecutionPolicy Bypass -File .erify-all-phases.ps1
 
 ### Documentation
 - [docs/RUNBOOK.md](docs/RUNBOOK.md) — setup, migrations, backups, environment variables, troubleshooting
+- [docs/DEPLOY_RAILWAY.md](docs/DEPLOY_RAILWAY.md) — putting the portal online with Railway
 - [docs/API.md](docs/API.md) — endpoint reference for the platform features
 - [docs/RBAC.md](docs/RBAC.md) — roles, permissions and how access is decided
 - [docs/DECISIONS.md](docs/DECISIONS.md) — design decisions and defaults

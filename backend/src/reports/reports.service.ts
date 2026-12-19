@@ -13,6 +13,7 @@ export const REPORT_CATALOG = [
   { key: 'ap-aging', title: 'Accounts Payable Aging', params: ['storeId', 'asOf'] },
   { key: 'scheduled-labor', title: 'Scheduled Labor vs Sales', params: ['weekId'] },
   { key: 'budget-vs-actual', title: 'Labor & Food Budget vs Actual', params: ['fromWeekId', 'toWeekId', 'storeId'] },
+  { key: 'forecast-vs-actual', title: 'Sales Forecast vs Actual', params: ['fromWeekId', 'toWeekId', 'storeId'] },
   { key: 'item-purchases', title: 'Item Purchases (Qty & Price)', params: ['from', 'to', 'storeId', 'groupBy', 'category'] },
 ];
 
@@ -67,6 +68,8 @@ export class ReportsService {
         return this.itemPurchases(user, q);
       case 'budget-vs-actual':
         return this.budgetVsActual(user, q);
+      case 'forecast-vs-actual':
+        return this.forecastVsActual(user, q);
       default:
         throw new NotFoundException(`Unknown report "${key}".`);
     }
@@ -521,8 +524,8 @@ export class ReportsService {
     };
   }
 
-  /** Projected sales and labor / food budgets against scheduled and actual results, per store and week. */
-  private async budgetVsActual(user: any, q: Record<string, string>): Promise<ReportResult> {
+  /** Denny's weeks from q.fromWeekId to q.toWeekId, in either order. */
+  private async weekRange(q: Record<string, string>) {
     if (!q.fromWeekId) throw new BadRequestException('Choose a week range.');
     const [a, b] = await Promise.all([
       this.prisma.dennysWeek.findUnique({ where: { id: q.fromWeekId } }),
@@ -530,12 +533,18 @@ export class ReportsService {
     ]);
     if (!a || !b) throw new NotFoundException('Week not found.');
     const [from, to] = a.startsAt <= b.startsAt ? [a, b] : [b, a];
-    const stores = await this.visibleStores(user, q.storeId);
-    const storeIds = stores.map((s) => s.id);
     const weeks = await this.prisma.dennysWeek.findMany({
       where: { startsAt: { gte: from.startsAt, lte: to.startsAt } },
       orderBy: { startsAt: 'asc' },
     });
+    return { from, to, weeks };
+  }
+
+  /** Projected sales and labor / food budgets against scheduled and actual results, per store and week. */
+  private async budgetVsActual(user: any, q: Record<string, string>): Promise<ReportResult> {
+    const { from, to, weeks } = await this.weekRange(q);
+    const stores = await this.visibleStores(user, q.storeId);
+    const storeIds = stores.map((s) => s.id);
     const weekIds = weeks.map((w) => w.id);
     const [budgets, recaps, shifts] = await Promise.all([
       this.prisma.weeklyBudget.findMany({ where: { storeId: { in: storeIds }, weekId: { in: weekIds } } }),
@@ -610,6 +619,67 @@ export class ReportsService {
         foodBudget: sum('foodBudget'),
         actualFood: sum('actualFood'),
       },
+    };
+  }
+
+  /** The current sales forecast against recapped sales, per store and week. */
+  private async forecastVsActual(user: any, q: Record<string, string>): Promise<ReportResult> {
+    const { from, to, weeks } = await this.weekRange(q);
+    const stores = await this.visibleStores(user, q.storeId);
+    const where = { storeId: { in: stores.map((s) => s.id) }, weekId: { in: weeks.map((w) => w.id) } };
+    const [forecasts, recaps] = await Promise.all([
+      this.prisma.salesForecast.findMany({ where: { ...where, active: true } }),
+      this.prisma.weeklyRecap.findMany({ where, select: { storeId: true, weekId: true, netSale: true } }),
+    ]);
+    const key = (x: { storeId: string; weekId: string }) => `${x.storeId}|${x.weekId}`;
+    const actuals = new Map(recaps.map((r) => [key(r), r.netSale]));
+    const byKey = new Map(forecasts.map((f) => [key(f), f]));
+    const short = (label: string) => `${label.slice(0, 15)})`; // "W02 (01-07-2027)"
+    const rows: any[] = [];
+    for (const w of weeks) {
+      for (const st of stores) {
+        const k = `${st.id}|${w.id}`;
+        const f = byKey.get(k);
+        if (!f) continue;
+        const actual = actuals.get(k) || null; // $0 means not entered yet
+        rows.push({
+          week: short(w.label),
+          store: storeLabel(st),
+          priorBase: f.priorBase,
+          conservative: f.conservative,
+          base: f.base,
+          optimistic: f.optimistic,
+          selected: f.selected,
+          actual,
+          variance: actual === null ? null : round2(actual - f.selected),
+          variancePct: actual === null ? null : round2(((actual - f.selected) / f.selected) * 100),
+        });
+      }
+    }
+    const totals = Object.fromEntries(
+      ['priorBase', 'conservative', 'base', 'optimistic', 'selected', 'actual', 'variance'].map((k) => [
+        k,
+        round2(rows.reduce((t, r) => t + (r[k] || 0), 0)),
+      ]),
+    );
+    return {
+      key: 'forecast-vs-actual',
+      title: 'Sales Forecast vs Actual',
+      subtitle: `${short(from.label)} to ${short(to.label)} · ${stores.length === 1 ? storeLabel(stores[0]) : 'All visible stores'} · variance is actual less Selected, for weeks with recapped sales`,
+      columns: [
+        { key: 'week', label: 'Week' },
+        { key: 'store', label: 'Store' },
+        { key: 'priorBase', label: 'Prior Year Base', type: 'money' },
+        { key: 'conservative', label: 'Conservative', type: 'money' },
+        { key: 'base', label: 'Base', type: 'money' },
+        { key: 'optimistic', label: 'Optimistic', type: 'money' },
+        { key: 'selected', label: 'Selected', type: 'money' },
+        { key: 'actual', label: 'Actual Sales', type: 'money' },
+        { key: 'variance', label: 'Variance', type: 'money' },
+        { key: 'variancePct', label: 'Variance %', type: 'pct' },
+      ],
+      rows,
+      totals,
     };
   }
 }
