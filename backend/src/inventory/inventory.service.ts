@@ -532,6 +532,10 @@ export class InventoryService {
         grandTotalClosing: round2(count.closingValue + count.closingNonFoodValue),
         invoiceDerivedNetFood: null,
         invoiceDerivedNonFood: null,
+        mclaneInvoices: [],
+        produceInvoices: [],
+        foodPaidOutsDetail: [],
+        foodPaidInsDetail: [],
       };
     }
 
@@ -613,6 +617,7 @@ export class InventoryService {
           nature: { affectsFoodCost: true },
           voidedAt: null,
         },
+        include: { nature: true },
       }),
       this.prisma.paidIn.findMany({
         where: {
@@ -621,6 +626,7 @@ export class InventoryService {
           nature: { affectsFoodCost: true },
           voidedAt: null,
         },
+        include: { nature: true },
       }),
     ]);
 
@@ -684,7 +690,7 @@ export class InventoryService {
     // FR-2.13: Check Counted By on every area
     const missingCountedBy: string[] = [];
     if (!count.countedByFreezer) missingCountedBy.push('Freezer');
-    if (!count.countedByCooler) missingCountedBy.push('Cooler');
+    if (!count.countedByCooler) missingCountedBy.push('Walk-In Cooler');
     if (!count.countedByDry) missingCountedBy.push('Dry Storage');
     if (!count.countedByProduce) missingCountedBy.push('Produce');
     if (missingCountedBy.length > 0) {
@@ -720,6 +726,39 @@ export class InventoryService {
       bySubLocation[key] = round2((bySubLocation[key] || 0) + line.value);
     }
 
+    // Raw rows behind invoiceDerivedNetFood/NonFood, so the Summary screen can show
+    // each McLane/Produce order, credit, and food paid out/in the way the Excel
+    // workbook's Summary tab does — read-only, since this data is already captured
+    // elsewhere (Payables/Weekly Recap) rather than re-typed here.
+    const mclaneInvoices = monthInvoices
+      .filter((inv) => countsInFoodCost(inv.vendorName, inv.vendor?.type) && recapBucket(inv.vendorName, inv.vendor?.type) === 'MCLANE')
+      .map((inv) => ({
+        id: inv.id,
+        date: inv.date,
+        invoiceNo: inv.invoiceNo,
+        type: inv.type,
+        total: inv.total,
+        foodAmount: inv.foodAmount,
+        nonFoodAmount: inv.nonFoodAmount,
+      }));
+    const produceInvoices = monthInvoices
+      .filter((inv) => countsInFoodCost(inv.vendorName, inv.vendor?.type) && recapBucket(inv.vendorName, inv.vendor?.type) === 'PRODUCE')
+      .map((inv) => ({ id: inv.id, date: inv.date, invoiceNo: inv.invoiceNo, type: inv.type, total: inv.total }));
+    const foodPaidOutsDetail = monthFoodPaidOuts.map((po) => ({
+      id: po.id,
+      date: po.date,
+      description: po.description,
+      amount: po.amount,
+      nature: po.nature?.name,
+    }));
+    const foodPaidInsDetail = monthFoodPaidIns.map((pi) => ({
+      id: pi.id,
+      date: pi.date,
+      description: pi.description,
+      amount: pi.amount,
+      nature: pi.nature?.name,
+    }));
+
     return {
       ...updated,
       byLocation,
@@ -729,6 +768,10 @@ export class InventoryService {
       grandTotalClosing: round2(closingFoodValue + closingNonFoodValue),
       invoiceDerivedNetFood,
       invoiceDerivedNonFood,
+      mclaneInvoices,
+      produceInvoices,
+      foodPaidOutsDetail,
+      foodPaidInsDetail,
     };
   }
 
@@ -1003,6 +1046,7 @@ export class InventoryService {
     dto: {
       openingValue?: number;
       monthlySales?: number;
+      preparedBy?: string;
       countedByFreezer?: string;
       countedByCooler?: string;
       countedByDry?: string;
@@ -1038,6 +1082,7 @@ export class InventoryService {
           dto.openingValue !== undefined ? round2(Number(dto.openingValue)) : count.openingValue,
         monthlySales:
           dto.monthlySales !== undefined ? round2(Number(dto.monthlySales)) : count.monthlySales,
+        preparedBy: dto.preparedBy !== undefined ? dto.preparedBy : count.preparedBy,
         countedByFreezer:
           dto.countedByFreezer !== undefined ? dto.countedByFreezer : count.countedByFreezer,
         countedByCooler:

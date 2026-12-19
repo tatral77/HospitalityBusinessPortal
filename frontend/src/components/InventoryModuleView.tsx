@@ -17,7 +17,6 @@ import {
   Lock,
   Unlock,
   SlidersHorizontal,
-  Layers,
 } from 'lucide-react';
 import { apiFetch, can } from '@/lib/api';
 import { Modal, Field, fmtDate, inputCls, btnGhost, btnPrimary, useReasonPrompt } from './ui';
@@ -26,6 +25,30 @@ function fmtCurrency(val: number | undefined | null): string {
   const n = Number(val || 0);
   return n.toLocaleString('en-US', { style: 'currency', currency: 'USD' });
 }
+
+/** One count sheet per Excel workbook tab: which items appear on it (by homeArea)
+ * and which other locations it offers a Box/Packet (or Case/Partial) column for. */
+const SHEET_CONFIG: Record<string, { locations: string[]; boxLabel: string; packetLabel: string }> = {
+  Freezer: { locations: ['Freezer', 'Cooler', 'Kitchen', 'Server Aisle'], boxLabel: 'Box', packetLabel: 'Packet' },
+  Cooler: { locations: ['Cooler', 'Kitchen', 'Server Aisle'], boxLabel: 'Box', packetLabel: 'Packet' },
+  'Dry Storage': { locations: ['Dry Storage', 'Cooler', 'Kitchen', 'Server Aisle'], boxLabel: 'Box', packetLabel: 'Packet' },
+  Produce: { locations: ['Cooler', 'Kitchen', 'Server Aisle'], boxLabel: 'Case', packetLabel: 'Partial' },
+};
+const SHEET_NAMES = Object.keys(SHEET_CONFIG) as (keyof typeof SHEET_CONFIG)[];
+
+/** What each sheet is labeled when shown to the user — same storage areas the data
+ * model already uses, just matching the exact wording on the Excel workbook's tabs. */
+const SHEET_DISPLAY_NAME: Record<string, string> = {
+  Freezer: 'Freezer',
+  Cooler: 'Walk-In Cooler',
+  'Dry Storage': 'Dry Storage',
+  Produce: 'Produce',
+};
+
+const MONTH_NAMES = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+];
 
 interface Props {
   user: any;
@@ -57,11 +80,6 @@ export default function InventoryModuleView({
     netNonFoodPurchasesOverride: '',
     netNonFoodPurchasesOverrideReason: '',
   });
-  const [lineSubLocation, setLineSubLocation] = useState<string>('');
-  const [batchArea, setBatchArea] = useState<string>('');
-  const [batchSub, setBatchSub] = useState<string>('');
-  const [batchQty, setBatchQty] = useState<Record<string, { boxes: string; packets: string }>>({});
-
   // Data states
   const [items, setItems] = useState<any[]>([]);
   const [countData, setCountData] = useState<any>(null);
@@ -71,19 +89,25 @@ export default function InventoryModuleView({
   const [wasteLogs, setWasteLogs] = useState<any[]>([]);
   const [transfers, setTransfers] = useState<any[]>([]);
 
-  // Monthly Count entry state
-  const [areaFilter, setAreaFilter] = useState<string>('ALL');
-  const [lineItemId, setLineItemId] = useState<string>('');
-  const [lineLocation, setLineLocation] = useState<string>('Freezer');
-  const [lineBoxes, setLineBoxes] = useState<string>('2');
-  const [linePackets, setLinePackets] = useState<string>('0');
+  // Monthly Count entry state: which Excel-style sheet is open, and the pending
+  // Box/Packet (or Case/Partial) edits for every item x location cell on that sheet.
+  const [sheetView, setSheetView] = useState<'SUMMARY' | 'Freezer' | 'Cooler' | 'Dry Storage' | 'Produce'>('SUMMARY');
+  const [sheetEdits, setSheetEdits] = useState<Record<string, { boxes: string; packets: string }>>({});
 
   // Count Header editable inputs
   const [monthlySalesInput, setMonthlySalesInput] = useState<string>('55000');
+  const [preparedBy, setPreparedBy] = useState<string>('');
   const [cbFreezer, setCbFreezer] = useState<string>('');
   const [cbCooler, setCbCooler] = useState<string>('');
   const [cbDry, setCbDry] = useState<string>('');
   const [cbProduce, setCbProduce] = useState<string>('');
+
+  // "Start Monthly Inventory" prompt — asks which month and who's taking inventory,
+  // matching the Excel workbook's "fill in the store details" first step. Shown
+  // automatically the first time a month's count has no Prepared By set yet.
+  const [showStartPrompt, setShowStartPrompt] = useState(false);
+  const [startMonth, setStartMonth] = useState<number>(new Date().getMonth() + 1);
+  const [startPreparedBy, setStartPreparedBy] = useState<string>('');
 
   // Order Guide Import Modal
   const [showGuideImport, setShowGuideImport] = useState(false);
@@ -129,6 +153,27 @@ export default function InventoryModuleView({
     loadAllPhase2Data();
   }, [selectedStoreId, month]);
 
+  // Opening a count sheet (or a fresh save) pre-fills every cell from what's already
+  // saved, the same way reopening the Excel file shows your last counts.
+  useEffect(() => {
+    if (sheetView === 'SUMMARY' || !countData) return;
+    const config = SHEET_CONFIG[sheetView];
+    const sheetItems = items.filter((i) => i.active && i.homeArea === sheetView);
+    const next: Record<string, { boxes: string; packets: string }> = {};
+    for (const it of sheetItems) {
+      for (const loc of config.locations) {
+        const existing = (countData.lines || []).find(
+          (l: any) => l.itemId === it.id && l.location === loc && !l.subLocation,
+        );
+        next[`${it.id}::${loc}`] = {
+          boxes: existing ? String(existing.boxes) : '',
+          packets: existing ? String(existing.packets) : '',
+        };
+      }
+    }
+    setSheetEdits(next);
+  }, [sheetView, countData, items]);
+
   async function loadAllPhase2Data() {
     try {
       const [itemsList, countRes, invList, ordersList, wasteList, tfList] = await Promise.all([
@@ -147,8 +192,7 @@ export default function InventoryModuleView({
       setWasteLogs(wasteList);
       setTransfers(tfList);
 
-      if (itemsList.length > 0 && !lineItemId) {
-        setLineItemId(itemsList[0].id);
+      if (itemsList.length > 0 && !wasteItemId) {
         setWasteItemId(itemsList[0].id);
         setTfItemId(itemsList[0].id);
       }
@@ -157,10 +201,16 @@ export default function InventoryModuleView({
       if (otherStore && !tfToStoreId) setTfToStoreId(otherStore.id);
 
       setMonthlySalesInput(String(countRes.monthlySales ?? 55000));
+      setPreparedBy(countRes.preparedBy || '');
       setCbFreezer(countRes.countedByFreezer || '');
       setCbCooler(countRes.countedByCooler || '');
       setCbDry(countRes.countedByDry || '');
       setCbProduce(countRes.countedByProduce || '');
+      if (!countRes.preparedBy) {
+        setStartMonth(month);
+        setStartPreparedBy('');
+        setShowStartPrompt(true);
+      }
 
       const confirmedMap: Record<string, number> = {};
       for (const o of ordersList) {
@@ -172,22 +222,42 @@ export default function InventoryModuleView({
     }
   }
 
-  async function handleSaveCountLine(e: React.FormEvent) {
-    e.preventDefault();
-    if (!countData) return;
+  /** Key sheetEdits by item + location, e.g. "itemId::Freezer". */
+  function sheetKey(itemId: string, location: string) {
+    return `${itemId}::${location}`;
+  }
+
+  /** Save every edited cell on the open count sheet in one request (whole sheet at once,
+   * like filling in a physical Excel tab). Blank cells are left alone; 0/0 removes a line. */
+  async function handleSaveSheet() {
+    if (!countData || sheetView === 'SUMMARY') return;
+    const config = SHEET_CONFIG[sheetView];
+    const sheetItems = items.filter((i) => i.active && i.homeArea === sheetView);
+    const lines: { itemId: string; location: string; subLocation: string; boxes: number; packets: number }[] = [];
+    for (const it of sheetItems) {
+      for (const loc of config.locations) {
+        const q = sheetEdits[sheetKey(it.id, loc)];
+        if (!q || (q.boxes === '' && q.packets === '')) continue;
+        lines.push({
+          itemId: it.id,
+          location: loc,
+          subLocation: '',
+          boxes: Number(q.boxes || 0),
+          packets: Number(q.packets || 0),
+        });
+      }
+    }
+    if (lines.length === 0) {
+      showMessage('err', 'Enter at least one quantity before saving.');
+      return;
+    }
     try {
-      const updated = await apiFetch(`/inventory/count/${countData.id}/lines`, {
-        method: 'POST',
-        body: JSON.stringify({
-          itemId: lineItemId,
-          location: lineLocation,
-          subLocation: lineSubLocation,
-          boxes: Number(lineBoxes),
-          packets: Number(linePackets),
-        }),
+      const updated = await apiFetch(`/inventory/count/${countData.id}/lines/batch`, {
+        method: 'PUT',
+        body: JSON.stringify({ lines }),
       });
       setCountData(updated);
-      showMessage('ok', 'Inventory count line saved and Food Cost % recalculated.');
+      showMessage('ok', `${SHEET_DISPLAY_NAME[sheetView]} sheet saved (${lines.length} line${lines.length === 1 ? '' : 's'}) and Food Cost % recalculated.`);
     } catch (err: any) {
       showMessage('err', err.message);
     }
@@ -200,6 +270,7 @@ export default function InventoryModuleView({
         method: 'PATCH',
         body: JSON.stringify({
           monthlySales: Number(monthlySalesInput),
+          preparedBy,
           countedByFreezer: cbFreezer,
           countedByCooler: cbCooler,
           countedByDry: cbDry,
@@ -214,6 +285,31 @@ export default function InventoryModuleView({
           ? 'Monthly Inventory Count submitted and validated!'
           : 'Monthly Food Cost parameters updated.',
       );
+    } catch (err: any) {
+      showMessage('err', err.message);
+    }
+  }
+
+  /** "Start Monthly Inventory" prompt: create/open the chosen month's count and
+   * immediately record who's taking inventory, matching the Excel workbook's
+   * "fill in the store details" first step before any counting begins. */
+  async function handleStartCount() {
+    const name = startPreparedBy.trim();
+    if (!name) {
+      showMessage('err', 'Enter who is taking inventory before starting.');
+      return;
+    }
+    try {
+      const created = await apiFetch(`/inventory/store/${selectedStoreId}/count?year=${year}&month=${startMonth}`);
+      const updated = await apiFetch(`/inventory/count/${created.id}/header`, {
+        method: 'PATCH',
+        body: JSON.stringify({ preparedBy: name }),
+      });
+      setMonth(startMonth);
+      setCountData(updated);
+      setPreparedBy(name);
+      setShowStartPrompt(false);
+      showMessage('ok', `Started ${MONTH_NAMES[startMonth - 1]} ${year} inventory — prepared by ${name}.`);
     } catch (err: any) {
       showMessage('err', err.message);
     }
@@ -285,32 +381,6 @@ export default function InventoryModuleView({
     }
   }
 
-  /** Save a whole storage area in one request. Blank rows are skipped; zero removes a line. */
-  async function handleSaveBatch() {
-    if (!countData || !batchArea) return;
-    const lines = Object.entries(batchQty)
-      .filter(([, q]) => q.boxes !== '' || q.packets !== '')
-      .map(([itemId, q]) => ({
-        itemId,
-        location: batchArea,
-        subLocation: batchSub,
-        boxes: Number(q.boxes || 0),
-        packets: Number(q.packets || 0),
-      }));
-    if (lines.length === 0) {
-      showMessage('err', 'Enter at least one quantity.');
-      return;
-    }
-    try {
-      setCountData(
-        await apiFetch(`/inventory/count/${countData.id}/lines/batch`, { method: 'PUT', body: JSON.stringify({ lines }) }),
-      );
-      setBatchQty({});
-      showMessage('ok', `${lines.length} line(s) saved for ${batchArea}${batchSub ? ' › ' + batchSub : ''}.`);
-    } catch (err: any) {
-      showMessage('err', err.message);
-    }
-  }
 
   async function handleImportGuide() {
     try {
@@ -500,10 +570,26 @@ export default function InventoryModuleView({
     }
   }
 
-  const selectedItemObj = items.find((i) => i.id === lineItemId);
-  const filteredLines = (countData?.lines || []).filter((l: any) =>
-    areaFilter === 'ALL' ? true : l.location === areaFilter,
-  );
+  // Catalog size per segment, matching the Excel Summary's "Segment / # of Items" rows.
+  const itemCountBySegment: Record<string, number> = {};
+  for (const seg of SHEET_NAMES) {
+    itemCountBySegment[seg] = items.filter((i) => i.active && i.homeArea === seg).length;
+  }
+  const totalItemCount = SHEET_NAMES.reduce((sum, seg) => sum + itemCountBySegment[seg], 0);
+
+  function sumBy<T>(rows: T[], pick: (r: T) => number): number {
+    return Math.round(rows.reduce((s, r) => s + pick(r), 0) * 100) / 100;
+  }
+  const mclaneInvoices = countData?.mclaneInvoices || [];
+  const produceInvoices = countData?.produceInvoices || [];
+  const foodPaidOutsDetail = countData?.foodPaidOutsDetail || [];
+  const foodPaidInsDetail = countData?.foodPaidInsDetail || [];
+  const mclaneFoodOrdered = sumBy(mclaneInvoices.filter((i: any) => i.type === 'INVOICE'), (i: any) => i.foodAmount);
+  const mclaneFoodCredits = sumBy(mclaneInvoices.filter((i: any) => i.type === 'CREDIT'), (i: any) => i.foodAmount);
+  const produceOrdered = sumBy(produceInvoices.filter((i: any) => i.type === 'INVOICE'), (i: any) => i.total);
+  const produceCredits = sumBy(produceInvoices.filter((i: any) => i.type === 'CREDIT'), (i: any) => i.total);
+  const foodPaidOutsTotal = sumBy(foodPaidOutsDetail, (p: any) => p.amount);
+  const foodPaidInsTotal = sumBy(foodPaidInsDetail, (p: any) => p.amount);
 
   // Aggregate item totals across locations (e.g. Biscuits 2 boxes in Freezer + 36 packets in Kitchen = 2.25 cases)
   const itemRollup: Record<
@@ -570,9 +656,9 @@ export default function InventoryModuleView({
             onChange={(e) => setMonth(Number(e.target.value))}
             className="text-xs border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white font-bold"
           >
-            <option value={10}>October 2026 (Locked Prior Month)</option>
-            <option value={11}>November 2026 (Active Month)</option>
-            <option value={12}>December 2026</option>
+            {MONTH_NAMES.map((name, idx) => (
+              <option key={idx} value={idx + 1}>{name} {year}</option>
+            ))}
           </select>
         </div>
       </div>
@@ -582,23 +668,61 @@ export default function InventoryModuleView({
       {/* =================================================================== */}
       {subTab === 'COUNT' && countData && (
         <div className="space-y-6">
+          {/* Excel-workbook-style sheet tabs: Summary + one per storage area */}
+          <div className="no-print flex flex-wrap gap-1.5 p-1.5 rounded-xl bg-slate-800">
+            {(['SUMMARY', ...SHEET_NAMES] as const).map((s) => (
+              <button
+                key={s}
+                onClick={() => setSheetView(s as typeof sheetView)}
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-bold ${
+                  sheetView === s ? 'bg-amber-400 text-slate-950' : 'text-slate-300 hover:bg-slate-700'
+                }`}
+              >
+                {s === 'SUMMARY' ? 'Summary' : `${SHEET_DISPLAY_NAME[s]} (${itemCountBySegment[s]})`}
+              </button>
+            ))}
+          </div>
+
+          {sheetView === 'SUMMARY' && (
+          <>
           {/* Monthly Food Cost Formula Card (Section 7.3) */}
           <div className="bg-slate-900 text-white p-6 rounded-2xl shadow-lg space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
               <div>
                 <h2 className="text-lg font-extrabold text-amber-400">
-                  Monthly Food Cost &amp; Inventory Valuation — {countData.store?.name} (Month{' '}
-                  {countData.month}/{countData.year})
+                  Monthly Food Cost &amp; Inventory Valuation — {countData.store?.name} (
+                  {MONTH_NAMES[countData.month - 1]} {countData.year})
                 </h2>
                 <p className="text-xs text-slate-400">
                   Formula: (Opening Inventory + Net Food Purchases − Closing Inventory) ÷
                   Monthly Sales
                 </p>
+                <div className="flex items-center gap-1.5 mt-1.5">
+                  <label className="text-[11px] font-bold text-slate-400">Prepared By:</label>
+                  <input
+                    value={preparedBy}
+                    onChange={(e) => setPreparedBy(e.target.value)}
+                    onBlur={() => handleSaveCountHeader()}
+                    disabled={countData.status === 'LOCKED'}
+                    placeholder="Who is taking inventory"
+                    className="px-2 py-1 rounded border border-slate-700 bg-slate-800 text-white text-xs w-48 disabled:opacity-50"
+                  />
+                </div>
               </div>
               <div className="flex items-center gap-2">
                 <span className="px-3 py-1 rounded-full bg-slate-800 border border-slate-700 text-xs font-bold text-amber-300">
                   Status: {countData.status === 'LOCKED' ? 'CLOSED' : countData.status}
                 </span>
+                <button
+                  onClick={() => {
+                    setStartMonth(month);
+                    setStartPreparedBy(preparedBy);
+                    setShowStartPrompt(true);
+                  }}
+                  className="no-print px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold border border-slate-700"
+                >
+                  Start New Count
+                </button>
                 {can(user, 'inventory.override') && countData.status !== 'LOCKED' && (
                   <button
                     onClick={() => {
@@ -770,278 +894,269 @@ export default function InventoryModuleView({
             </div>
           </div>
 
-          {/* Count Entry Form & Counted By Signatures */}
-          <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
-              <div>
-                <h3 className="font-bold text-base text-slate-900">
-                  Storage Area Count Sheet (Box + Packet / Produce Case + Partial)
-                </h3>
-                <p className="text-xs text-slate-500">
-                  Boxes accept whole or .25 / .50 / .75. Packets automatically divide by Pack Qty
-                  (Total Cases = Boxes + Packets ÷ Pack Qty).
-                </p>
+          {/* 1. CLOSING INVENTORY — Segment / # of Items / Total Value, matching the
+              Excel Summary tab's own Closing Inventory table. */}
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+            <div className="bg-slate-900 text-amber-400 font-extrabold text-xs uppercase tracking-wider px-5 py-2.5">
+              1. Closing Inventory (this month&apos;s count)
+            </div>
+            <table className="w-full text-xs">
+              <thead className="bg-slate-50 text-slate-600 uppercase">
+                <tr>
+                  <th className="py-2 px-5 text-left">Segment</th>
+                  <th className="py-2 px-5 text-right"># of Items</th>
+                  <th className="py-2 px-5 text-right">Total Value</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {SHEET_NAMES.map((seg) => (
+                  <tr key={seg}>
+                    <td className="py-2 px-5 font-semibold text-slate-900">{SHEET_DISPLAY_NAME[seg]}</td>
+                    <td className="py-2 px-5 text-right">{itemCountBySegment[seg]}</td>
+                    <td className="py-2 px-5 text-right font-semibold">{fmtCurrency(countData.byLocation?.[seg])}</td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr className="bg-slate-800 text-white font-extrabold">
+                  <td className="py-2.5 px-5">GRAND TOTAL INVENTORY</td>
+                  <td className="py-2.5 px-5 text-right">{totalItemCount}</td>
+                  <td className="py-2.5 px-5 text-right">{fmtCurrency(countData.grandTotalClosing)}</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+
+          {/* 2 & 3. MCLANE / PRODUCE ORDERS & CREDITS — read-only, auto-pulled from the
+              invoices already posted in Payables (not re-typed here); the Overrides
+              button above lets Owner/DIR_OPS replace the resulting net figure by hand
+              when it's known to be wrong. */}
+          <div className="grid lg:grid-cols-2 gap-6">
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+              <div className="bg-slate-900 text-amber-400 font-extrabold text-xs uppercase tracking-wider px-5 py-2.5">
+                2. McLane Food Orders &amp; Credits (auto from Payables)
               </div>
-              <div className="flex flex-wrap gap-1.5">
-                {['ALL', 'Freezer', 'Cooler', 'Dry Storage', 'Kitchen', 'Server Aisle', 'Produce'].map(
-                  (loc) => (
-                    <button
-                      key={loc}
-                      onClick={() => setAreaFilter(loc)}
-                      className={`px-3 py-1 rounded-lg text-xs font-bold ${
-                        areaFilter === loc
-                          ? 'bg-amber-400 text-slate-950'
-                          : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                      }`}
-                    >
-                      {loc}
-                    </button>
-                  ),
-                )}
+              <table className="w-full text-xs">
+                <thead className="bg-slate-50 text-slate-600 uppercase">
+                  <tr>
+                    <th className="py-2 px-5 text-left">Date</th>
+                    <th className="py-2 px-5 text-left">Invoice #</th>
+                    <th className="py-2 px-5 text-left">Type</th>
+                    <th className="py-2 px-5 text-right">Food Amount</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {mclaneInvoices.length === 0 && (
+                    <tr><td colSpan={4} className="py-3 px-5 text-slate-400 italic">No McLane invoices posted this month.</td></tr>
+                  )}
+                  {mclaneInvoices.map((inv: any) => (
+                    <tr key={inv.id}>
+                      <td className="py-1.5 px-5">{fmtDate(inv.date)}</td>
+                      <td className="py-1.5 px-5 font-mono">{inv.invoiceNo}</td>
+                      <td className="py-1.5 px-5">
+                        <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${inv.type === 'CREDIT' ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-700'}`}>
+                          {inv.type}
+                        </span>
+                      </td>
+                      <td className="py-1.5 px-5 text-right font-semibold">{fmtCurrency(inv.foodAmount)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot>
+                  <tr className="border-t border-slate-200 font-bold">
+                    <td colSpan={3} className="py-2 px-5">McLane Food Orders</td>
+                    <td className="py-2 px-5 text-right">{fmtCurrency(mclaneFoodOrdered)}</td>
+                  </tr>
+                  <tr className="font-bold">
+                    <td colSpan={3} className="py-2 px-5">− McLane Food Credits</td>
+                    <td className="py-2 px-5 text-right">{fmtCurrency(mclaneFoodCredits)}</td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+              <div className="bg-slate-900 text-amber-400 font-extrabold text-xs uppercase tracking-wider px-5 py-2.5">
+                3. Produce Orders &amp; Credits (auto from Payables)
+              </div>
+              <table className="w-full text-xs">
+                <thead className="bg-slate-50 text-slate-600 uppercase">
+                  <tr>
+                    <th className="py-2 px-5 text-left">Date</th>
+                    <th className="py-2 px-5 text-left">Invoice #</th>
+                    <th className="py-2 px-5 text-left">Type</th>
+                    <th className="py-2 px-5 text-right">Amount</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {produceInvoices.length === 0 && (
+                    <tr><td colSpan={4} className="py-3 px-5 text-slate-400 italic">No produce invoices posted this month.</td></tr>
+                  )}
+                  {produceInvoices.map((inv: any) => (
+                    <tr key={inv.id}>
+                      <td className="py-1.5 px-5">{fmtDate(inv.date)}</td>
+                      <td className="py-1.5 px-5 font-mono">{inv.invoiceNo}</td>
+                      <td className="py-1.5 px-5">
+                        <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${inv.type === 'CREDIT' ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-700'}`}>
+                          {inv.type}
+                        </span>
+                      </td>
+                      <td className="py-1.5 px-5 text-right font-semibold">{fmtCurrency(inv.total)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot>
+                  <tr className="border-t border-slate-200 font-bold">
+                    <td colSpan={3} className="py-2 px-5">Produce Orders</td>
+                    <td className="py-2 px-5 text-right">{fmtCurrency(produceOrdered)}</td>
+                  </tr>
+                  <tr className="font-bold">
+                    <td colSpan={3} className="py-2 px-5">− Produce Credits</td>
+                    <td className="py-2 px-5 text-right">{fmtCurrency(produceCredits)}</td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          </div>
+
+          {/* 4. FOOD PAID OUTS / PAID INS — auto from the Weekly Recap paid-out log. */}
+          <div className="grid lg:grid-cols-2 gap-6">
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+              <div className="bg-slate-900 text-amber-400 font-extrabold text-xs uppercase tracking-wider px-5 py-2.5">
+                4. Food Paid Outs (auto from Weekly Recap)
+              </div>
+              <table className="w-full text-xs">
+                <thead className="bg-slate-50 text-slate-600 uppercase">
+                  <tr>
+                    <th className="py-2 px-5 text-left">Date</th>
+                    <th className="py-2 px-5 text-left">Description</th>
+                    <th className="py-2 px-5 text-right">Amount</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {foodPaidOutsDetail.length === 0 && (
+                    <tr><td colSpan={3} className="py-3 px-5 text-slate-400 italic">None this month.</td></tr>
+                  )}
+                  {foodPaidOutsDetail.map((p: any) => (
+                    <tr key={p.id}>
+                      <td className="py-1.5 px-5">{fmtDate(p.date)}</td>
+                      <td className="py-1.5 px-5">{p.description} <span className="text-slate-400">· {p.nature}</span></td>
+                      <td className="py-1.5 px-5 text-right font-semibold">{fmtCurrency(p.amount)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot>
+                  <tr className="border-t border-slate-200 font-bold">
+                    <td colSpan={2} className="py-2 px-5">Total Food Paid Outs</td>
+                    <td className="py-2 px-5 text-right">{fmtCurrency(foodPaidOutsTotal)}</td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+              <div className="bg-slate-900 text-amber-400 font-extrabold text-xs uppercase tracking-wider px-5 py-2.5">
+                4. Food Paid Ins (auto from Weekly Recap)
+              </div>
+              <table className="w-full text-xs">
+                <thead className="bg-slate-50 text-slate-600 uppercase">
+                  <tr>
+                    <th className="py-2 px-5 text-left">Date</th>
+                    <th className="py-2 px-5 text-left">Description</th>
+                    <th className="py-2 px-5 text-right">Amount</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {foodPaidInsDetail.length === 0 && (
+                    <tr><td colSpan={3} className="py-3 px-5 text-slate-400 italic">None this month.</td></tr>
+                  )}
+                  {foodPaidInsDetail.map((p: any) => (
+                    <tr key={p.id}>
+                      <td className="py-1.5 px-5">{fmtDate(p.date)}</td>
+                      <td className="py-1.5 px-5">{p.description} <span className="text-slate-400">· {p.nature}</span></td>
+                      <td className="py-1.5 px-5 text-right font-semibold">{fmtCurrency(p.amount)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot>
+                  <tr className="border-t border-slate-200 font-bold">
+                    <td colSpan={2} className="py-2 px-5">Total Food Paid Ins</td>
+                    <td className="py-2 px-5 text-right">{fmtCurrency(foodPaidInsTotal)}</td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          </div>
+
+          {/* 5 & 6. FOOD COST CALCULATION / NON-FOOD USAGE — the same numbered walkthrough
+              as the Excel Summary's bottom sections. Opening Inventory, Net Food/Non-Food
+              Purchases and Monthly Sales are each either Auto (from the data above) or an
+              Override you set yourself — use the Overrides button above to switch. */}
+          <div className="grid lg:grid-cols-2 gap-6">
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+              <div className="bg-slate-900 text-amber-400 font-extrabold text-xs uppercase tracking-wider px-5 py-2.5">
+                5. Food Cost Calculation
+              </div>
+              <div className="divide-y divide-slate-100 text-xs">
+                <div className="flex justify-between px-5 py-2">
+                  <span>Opening Inventory {countData.openingOverride != null ? '(Override)' : '(Auto)'}</span>
+                  <span className="font-semibold">{fmtCurrency(countData.effectiveOpening ?? countData.openingValue)}</span>
+                </div>
+                <div className="flex justify-between px-5 py-2"><span>+ McLane Food</span><span>{fmtCurrency(mclaneFoodOrdered)}</span></div>
+                <div className="flex justify-between px-5 py-2"><span>− McLane Food Credits</span><span>{fmtCurrency(mclaneFoodCredits)}</span></div>
+                <div className="flex justify-between px-5 py-2"><span>+ Produce</span><span>{fmtCurrency(produceOrdered)}</span></div>
+                <div className="flex justify-between px-5 py-2"><span>− Produce Credits</span><span>{fmtCurrency(produceCredits)}</span></div>
+                <div className="flex justify-between px-5 py-2"><span>+ Food Paid Outs</span><span>{fmtCurrency(foodPaidOutsTotal)}</span></div>
+                <div className="flex justify-between px-5 py-2"><span>− Food Paid Ins</span><span>{fmtCurrency(foodPaidInsTotal)}</span></div>
+                <div className="flex justify-between px-5 py-2 font-bold bg-slate-50">
+                  <span>= Net Food Purchases {countData.netFoodPurchasesOverride != null ? '(Override)' : '(Auto)'}</span>
+                  <span>{fmtCurrency(countData.netFoodPurchases)}</span>
+                </div>
+                <div className="flex justify-between px-5 py-2"><span>− Closing Inventory</span><span>{fmtCurrency(countData.closingValue)}</span></div>
+                <div className="flex justify-between px-5 py-2 font-bold"><span>= Cost of Food Used</span><span>{fmtCurrency(countData.costOfFoodUsed)}</span></div>
+                <div className="flex justify-between px-5 py-2">
+                  <span>÷ Monthly Sales {countData.netSalesOverride != null ? '(Override)' : '(Manual)'}</span>
+                  <span>{fmtCurrency(countData.effectiveSales ?? countData.monthlySales)}</span>
+                </div>
+                <div className="flex justify-between px-5 py-3 font-extrabold bg-amber-400 text-slate-950">
+                  <span>FOOD COST %</span>
+                  <span>{Number(countData.foodCostPct || 0).toFixed(2)}%</span>
+                </div>
               </div>
             </div>
 
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+              <div className="bg-slate-900 text-amber-400 font-extrabold text-xs uppercase tracking-wider px-5 py-2.5">
+                6. Non-Food Usage
+              </div>
+              <div className="divide-y divide-slate-100 text-xs">
+                <div className="flex justify-between px-5 py-2">
+                  <span>Net Non-Food Purchases {countData.netNonFoodPurchasesOverride != null ? '(Override)' : '(Auto from McLane non-food portion)'}</span>
+                  <span className="font-semibold">{fmtCurrency(countData.netNonFoodPurchases)}</span>
+                </div>
+                <div className="flex justify-between px-5 py-2"><span>÷ Monthly Sales</span><span>{fmtCurrency(countData.effectiveSales ?? countData.monthlySales)}</span></div>
+                <div className="flex justify-between px-5 py-3 font-extrabold bg-slate-800 text-white">
+                  <span>NON-FOOD USAGE %</span>
+                  <span>{Number(countData.nonFoodPct || 0).toFixed(2)}%</span>
+                </div>
+                <div className="px-5 py-3 text-[11px] text-slate-500">
+                  Non-food paid outs (cleaning supplies, smallwares, paper goods bought with cash)
+                  aren&apos;t tracked as their own category yet — this % currently reflects only the
+                  non-food portion of posted vendor invoices.
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Counted By Signatures + Submit (whole-month action, matching the Excel's
+              per-sheet "Counted By" fields plus a single final submission). */}
+          <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
             {countData.status === 'LOCKED' && (
               <div className="p-3 rounded-xl bg-slate-100 border border-slate-200 text-xs text-slate-700 flex items-center gap-2">
                 <Lock className="w-4 h-4" /> This month is closed{countData.closedAt ? ` (${fmtDate(countData.closedAt)})` : ''}. Reopen it to make corrections.
               </div>
             )}
-
-            {/* Whole-area batch entry */}
-            {countData.status !== 'LOCKED' && (
-              <div className="no-print p-4 rounded-xl border border-slate-200 bg-slate-50 space-y-3">
-                <div className="flex flex-wrap items-end gap-3">
-                  <div className="text-xs font-bold text-slate-900 flex items-center gap-1.5 mr-auto">
-                    <Layers className="w-4 h-4 text-amber-500" /> Count a whole area at once
-                  </div>
-                  <select
-                    value={batchArea}
-                    onChange={(e) => {
-                      setBatchArea(e.target.value);
-                      setBatchQty({});
-                    }}
-                    className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold"
-                  >
-                    <option value="">Choose area…</option>
-                    {['Freezer', 'Cooler', 'Dry Storage', 'Kitchen', 'Server Aisle', 'Produce'].map((a) => (
-                      <option key={a} value={a}>{a}</option>
-                    ))}
-                  </select>
-                  <input
-                    value={batchSub}
-                    onChange={(e) => setBatchSub(e.target.value)}
-                    placeholder="Sub-location (e.g. Walk-in Shelf 2)"
-                    className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs w-56"
-                  />
-                  <button type="button" onClick={handleSaveBatch} disabled={!batchArea} className={btnPrimary}>
-                    Save area
-                  </button>
-                </div>
-                {batchArea && (
-                  <div className="max-h-72 overflow-y-auto border border-slate-200 rounded-lg bg-white">
-                    <table className="w-full text-xs">
-                      <thead className="bg-slate-50 text-slate-600 uppercase sticky top-0">
-                        <tr>
-                          <th className="py-1.5 px-2 text-left">Item</th>
-                          <th className="py-1.5 px-2 text-right">On sheet</th>
-                          <th className="py-1.5 px-2 w-24">Boxes</th>
-                          <th className="py-1.5 px-2 w-24">Packets</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100">
-                        {items
-                          .filter((i) => i.active && (i.homeArea === batchArea || (batchArea === 'Kitchen' || batchArea === 'Server Aisle')))
-                          .map((i) => {
-                            const existing = (countData.lines || []).find(
-                              (l: any) => l.itemId === i.id && l.location === batchArea && (l.subLocation || '') === batchSub.trim(),
-                            );
-                            const q = batchQty[i.id] || { boxes: '', packets: '' };
-                            return (
-                              <tr key={i.id}>
-                                <td className="py-1 px-2">
-                                  <span className="font-mono text-slate-400 mr-1">{i.vendorItemNo}</span>
-                                  {i.description}
-                                </td>
-                                <td className="py-1 px-2 text-right text-slate-500">
-                                  {existing ? `${existing.boxes} / ${existing.packets}` : '—'}
-                                </td>
-                                <td className="py-1 px-2">
-                                  <input
-                                    type="number"
-                                    step="0.25"
-                                    min={0}
-                                    value={q.boxes}
-                                    onChange={(e) => setBatchQty({ ...batchQty, [i.id]: { ...q, boxes: e.target.value } })}
-                                    className="w-full px-1.5 py-1 rounded border border-amber-300 text-xs font-bold"
-                                  />
-                                </td>
-                                <td className="py-1 px-2">
-                                  <input
-                                    type="number"
-                                    step="1"
-                                    min={0}
-                                    value={q.packets}
-                                    onChange={(e) => setBatchQty({ ...batchQty, [i.id]: { ...q, packets: e.target.value } })}
-                                    className="w-full px-1.5 py-1 rounded border border-amber-300 text-xs font-bold"
-                                  />
-                                </td>
-                              </tr>
-                            );
-                          })}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Yellow-Cell Count Entry Form */}
-            {countData.status !== 'LOCKED' && (
-            <form
-              onSubmit={handleSaveCountLine}
-              className="no-print grid sm:grid-cols-6 gap-3 p-4 rounded-xl bg-amber-50 border border-amber-200"
-            >
-              <div className="sm:col-span-2">
-                <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                  Select Item (McLane or Produce)
-                </label>
-                <select
-                  value={lineItemId}
-                  onChange={(e) => setLineItemId(e.target.value)}
-                  className="w-full px-2.5 py-2 rounded-lg border border-amber-300 bg-white text-xs font-semibold"
-                >
-                  {items
-                    .filter((i) => i.active)
-                    .map((i) => (
-                      <option key={i.id} value={i.id}>
-                        [{i.vendorItemNo}] {i.description} ({i.uom} @ ${i.casePrice})
-                      </option>
-                    ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                  Count Location
-                </label>
-                <select
-                  value={lineLocation}
-                  onChange={(e) => setLineLocation(e.target.value)}
-                  className="w-full px-2.5 py-2 rounded-lg border border-amber-300 bg-white text-xs font-semibold"
-                >
-                  <option value="Freezer">Freezer</option>
-                  <option value="Cooler">Cooler</option>
-                  <option value="Dry Storage">Dry Storage</option>
-                  <option value="Kitchen">Kitchen Line</option>
-                  <option value="Server Aisle">Server Aisle</option>
-                  <option value="Produce">Produce Walk-In</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 mb-1">Sub-location</label>
-                <input
-                  value={lineSubLocation}
-                  onChange={(e) => setLineSubLocation(e.target.value)}
-                  placeholder="Optional"
-                  className="w-full px-2.5 py-2 rounded-lg border border-amber-300 bg-white text-xs"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                  {selectedItemObj?.homeArea === 'Produce'
-                    ? 'Whole Cases'
-                    : 'Boxes (Whole / .25 / .50 / .75)'}
-                </label>
-                <input
-                  type="number"
-                  step="0.25"
-                  required
-                  value={lineBoxes}
-                  onChange={(e) => setLineBoxes(e.target.value)}
-                  className="w-full px-2.5 py-2 rounded-lg border-2 border-amber-400 bg-white text-xs font-bold"
-                />
-              </div>
-
-              <div className="flex items-end gap-2">
-                <div className="flex-1">
-                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                    {selectedItemObj?.homeArea === 'Produce'
-                      ? `Partials (${selectedItemObj?.partialUnit || 'DZ'} @ $${selectedItemObj?.partialPrice || 0})`
-                      : `Packets (÷ ${selectedItemObj?.packQty || 1})`}
-                  </label>
-                  <input
-                    type="number"
-                    step="1"
-                    required
-                    value={linePackets}
-                    onChange={(e) => setLinePackets(e.target.value)}
-                    className="w-full px-2.5 py-2 rounded-lg border-2 border-amber-400 bg-white text-xs font-bold"
-                  />
-                </div>
-                <button
-                  type="submit"
-                  className="px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs h-[36px]"
-                >
-                  Save Line
-                </button>
-              </div>
-            </form>
-            )}
-
-            {/* Count Lines Table */}
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs text-left">
-                <thead className="bg-slate-50 text-slate-600 uppercase border-b border-slate-200">
-                  <tr>
-                    <th className="py-2.5 px-3">Location</th>
-                    <th className="py-2.5 px-3">Item #</th>
-                    <th className="py-2.5 px-3">Description</th>
-                    <th className="py-2.5 px-3">UOM / Pack</th>
-                    <th className="py-2.5 px-3 text-right">Case Price</th>
-                    <th className="py-2.5 px-3 text-right">Boxes / Cases</th>
-                    <th className="py-2.5 px-3 text-right">Packets / Partials</th>
-                    <th className="py-2.5 px-3 text-right">Total Cases</th>
-                    <th className="py-2.5 px-3 text-right">Extended Value</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200">
-                  {filteredLines.map((l: any) => (
-                    <tr key={l.id} className="hover:bg-slate-50">
-                      <td className="py-2.5 px-3 font-semibold">
-                        {l.location}
-                        {l.subLocation && <div className="text-[10px] font-normal text-slate-500">{l.subLocation}</div>}
-                      </td>
-                      <td className="py-2.5 px-3 font-mono">{l.item?.vendorItemNo}</td>
-                      <td className="py-2.5 px-3 font-bold text-slate-900">
-                        {l.item?.description}
-                      </td>
-                      <td className="py-2.5 px-3">
-                        {l.item?.uom} (Pack {l.item?.packQty})
-                        {l.item?.partialUnit && (
-                          <span className="ml-1 text-[10px] text-emerald-700 font-semibold">
-                            · Partial: {l.item.partialUnit} @ ${l.item.partialPrice}
-                          </span>
-                        )}
-                      </td>
-                      <td className="py-2.5 px-3 text-right">{fmtCurrency(l.item?.casePrice)}</td>
-                      <td className="py-2.5 px-3 text-right font-bold">{l.boxes}</td>
-                      <td className="py-2.5 px-3 text-right font-bold">{l.packets}</td>
-                      <td className="py-2.5 px-3 text-right font-semibold text-blue-700">
-                        {l.totalCases}
-                      </td>
-                      <td className="py-2.5 px-3 text-right font-bold text-slate-900">
-                        {fmtCurrency(l.value)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-
-            {/* Counted By Signatures per Storage Area */}
-            <div className="pt-4 border-t border-slate-200 grid sm:grid-cols-5 gap-3 items-end">
+            <div className="grid sm:grid-cols-5 gap-3 items-end">
               <div>
                 <label className="block text-[11px] font-bold text-slate-700 mb-1">
                   Counted By — Freezer *
@@ -1055,7 +1170,7 @@ export default function InventoryModuleView({
               </div>
               <div>
                 <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                  Counted By — Cooler *
+                  Counted By — Walk-In Cooler *
                 </label>
                 <input
                   type="text"
@@ -1091,11 +1206,233 @@ export default function InventoryModuleView({
                 disabled={countData.status === 'LOCKED'}
                 className="no-print py-2 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow disabled:opacity-40"
               >
-                Submit Monthly Count 
+                Submit Monthly Count
               </button>
             </div>
           </div>
+          </>
+          )}
+
+          {/* =============================================================== */}
+          {/* PER-AREA COUNT SHEETS — Freezer / Cooler / Dry Storage / Produce, */}
+          {/* each item counted in Box+Packet (or Case+Partial) across every   */}
+          {/* location it can be stored, matching the Excel workbook's tabs.  */}
+          {/* =============================================================== */}
+          {sheetView !== 'SUMMARY' && countData && (() => {
+            const config = SHEET_CONFIG[sheetView];
+            const isProduce = sheetView === 'Produce';
+            const locked = countData.status === 'LOCKED';
+            const cbValue =
+              sheetView === 'Freezer' ? cbFreezer : sheetView === 'Cooler' ? cbCooler : sheetView === 'Dry Storage' ? cbDry : cbProduce;
+            const setCb =
+              sheetView === 'Freezer' ? setCbFreezer : sheetView === 'Cooler' ? setCbCooler : sheetView === 'Dry Storage' ? setCbDry : setCbProduce;
+            const round4 = (n: number) => Math.round(n * 10000) / 10000;
+            const sheetItems = items.filter((i) => i.active && i.homeArea === sheetView);
+            const rows = sheetItems.map((it) => {
+              let totalCases = 0;
+              let totalValue = 0;
+              for (const loc of config.locations) {
+                const q = sheetEdits[`${it.id}::${loc}`] || { boxes: '', packets: '' };
+                const b = Number(q.boxes || 0);
+                const p = Number(q.packets || 0);
+                if (isProduce) {
+                  totalValue += b * Number(it.casePrice || 0) + p * Number(it.partialPrice || 0);
+                  const packQty = Number(it.packQty || 1);
+                  totalCases += b + (packQty > 1 ? p / packQty : p * 0.1);
+                } else {
+                  const packQty = Math.max(1, Number(it.packQty || 1));
+                  const cases = b + p / packQty;
+                  totalCases += cases;
+                  totalValue += cases * Number(it.casePrice || 0);
+                }
+              }
+              return { item: it, totalCases: round4(totalCases), totalValue: Math.round(totalValue * 100) / 100 };
+            });
+            const sheetTotalValue = Math.round(rows.reduce((s, r) => s + r.totalValue, 0) * 100) / 100;
+
+            return (
+              <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                <div className="bg-slate-900 text-white px-6 py-4 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h3 className="font-extrabold text-amber-400 text-sm uppercase tracking-wide">
+                      {SHEET_DISPLAY_NAME[sheetView]} Inventory Count
+                    </h3>
+                    <p className="text-[11px] text-slate-400 mt-0.5">
+                      Enter full unopened {config.boxLabel === 'Case' ? 'cases' : 'boxes'} (whole, or .25/.50/.75) and
+                      loose {config.packetLabel === 'Partial' ? 'partials' : 'packets'} from open ones in the yellow cells.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <label className="text-[11px] font-bold text-slate-300">Counted By *</label>
+                    <input
+                      value={cbValue}
+                      onChange={(e) => setCb(e.target.value)}
+                      disabled={locked}
+                      className="px-2.5 py-1.5 rounded border border-slate-600 bg-slate-800 text-white text-xs w-40 disabled:opacity-50"
+                    />
+                  </div>
+                </div>
+
+                {locked && (
+                  <div className="p-3 bg-slate-100 border-b border-slate-200 text-xs text-slate-700 flex items-center gap-2">
+                    <Lock className="w-4 h-4" /> This month is closed. Reopen it on the Summary tab to make corrections.
+                  </div>
+                )}
+
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs text-left whitespace-nowrap">
+                    <thead className="bg-slate-50 text-slate-600 uppercase border-b border-slate-200">
+                      <tr>
+                        <th className="py-2 px-2">Item #</th>
+                        <th className="py-2 px-2">Description</th>
+                        <th className="py-2 px-2">UOM / Pack</th>
+                        <th className="py-2 px-2 text-right">Case Price</th>
+                        {isProduce && <th className="py-2 px-2">Partial Unit / Price</th>}
+                        {config.locations.map((loc) => (
+                          <React.Fragment key={loc}>
+                            <th className="py-2 px-1.5 text-center border-l border-slate-200">{loc} {config.boxLabel}</th>
+                            <th className="py-2 px-1.5 text-center">{loc} {config.packetLabel}</th>
+                          </React.Fragment>
+                        ))}
+                        <th className="py-2 px-2 text-right border-l border-slate-200">Total {isProduce ? 'Cases' : '(Cases)'}</th>
+                        <th className="py-2 px-2 text-right">Total Value ($)</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {rows.map(({ item: it, totalCases, totalValue }) => (
+                        <tr
+                          key={it.id}
+                          className={
+                            it.changeFlag === 'NEW_ITEM'
+                              ? 'bg-emerald-50'
+                              : it.changeFlag === 'PRICE_CHANGE'
+                                ? 'bg-amber-50'
+                                : it.changeFlag === 'DROPPED'
+                                  ? 'bg-red-50'
+                                  : ''
+                          }
+                        >
+                          <td className="py-1.5 px-2 font-mono">{it.vendorItemNo}</td>
+                          <td className="py-1.5 px-2 font-semibold text-slate-900">
+                            {it.description}
+                            {it.changeFlag !== 'UNCHANGED' && (
+                              <span
+                                className={`ml-1.5 px-1.5 py-0.5 rounded text-[9px] font-bold ${
+                                  it.changeFlag === 'NEW_ITEM'
+                                    ? 'bg-emerald-200 text-emerald-900'
+                                    : it.changeFlag === 'PRICE_CHANGE'
+                                      ? 'bg-amber-200 text-amber-900'
+                                      : 'bg-red-200 text-red-900'
+                                }`}
+                              >
+                                {it.changeFlag.replace('_', ' ')}
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-1.5 px-2 text-slate-500">{it.uom} ({it.packQty})</td>
+                          <td className="py-1.5 px-2 text-right">
+                            {fmtCurrency(it.casePrice)}
+                            {it.previousCasePrice && (
+                              <div className="text-[9px] text-amber-700" title={`Previous Price: $${it.previousCasePrice}`}>
+                                was {fmtCurrency(it.previousCasePrice)}
+                              </div>
+                            )}
+                          </td>
+                          {isProduce && (
+                            <td className="py-1.5 px-2 text-slate-600">
+                              {it.partialUnit ? `${it.partialUnit} @ ${fmtCurrency(it.partialPrice)}` : '—'}
+                            </td>
+                          )}
+                          {config.locations.map((loc) => {
+                            const key = `${it.id}::${loc}`;
+                            const q = sheetEdits[key] || { boxes: '', packets: '' };
+                            return (
+                              <React.Fragment key={loc}>
+                                <td className="py-1 px-1 border-l border-slate-100">
+                                  <input
+                                    type="number"
+                                    step="0.25"
+                                    min={0}
+                                    disabled={locked}
+                                    value={q.boxes}
+                                    onChange={(e) => setSheetEdits({ ...sheetEdits, [key]: { ...q, boxes: e.target.value } })}
+                                    className="w-16 px-1 py-1 rounded border border-amber-300 bg-amber-50 text-xs font-bold text-center disabled:bg-slate-100 disabled:border-slate-200"
+                                  />
+                                </td>
+                                <td className="py-1 px-1">
+                                  <input
+                                    type="number"
+                                    step="1"
+                                    min={0}
+                                    disabled={locked}
+                                    value={q.packets}
+                                    onChange={(e) => setSheetEdits({ ...sheetEdits, [key]: { ...q, packets: e.target.value } })}
+                                    className="w-16 px-1 py-1 rounded border border-amber-300 bg-amber-50 text-xs font-bold text-center disabled:bg-slate-100 disabled:border-slate-200"
+                                  />
+                                </td>
+                              </React.Fragment>
+                            );
+                          })}
+                          <td className="py-1.5 px-2 text-right font-semibold text-blue-700 border-l border-slate-100">{totalCases}</td>
+                          <td className="py-1.5 px-2 text-right font-bold text-slate-900">{fmtCurrency(totalValue)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                    <tfoot>
+                      <tr className="bg-slate-800 text-white font-extrabold">
+                        <td className="py-2.5 px-2" colSpan={isProduce ? 5 : 4}>{SHEET_DISPLAY_NAME[sheetView].toUpperCase()} TOTAL</td>
+                        <td className="border-l border-slate-700" colSpan={config.locations.length * 2}></td>
+                        <td className="py-2.5 px-2 text-right border-l border-slate-700" colSpan={2}>{fmtCurrency(sheetTotalValue)}</td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+
+                {!locked && (
+                  <div className="p-4 border-t border-slate-200 flex justify-end">
+                    <button onClick={handleSaveSheet} className={btnPrimary}>
+                      Save {sheetView} Sheet
+                    </button>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
         </div>
+      )}
+
+      {showStartPrompt && (
+        <Modal title="Start Monthly Inventory Count" onClose={() => setShowStartPrompt(false)}>
+          <div className="space-y-4">
+            <p className="text-xs text-slate-500">
+              Pick the month you&apos;re counting and enter your name — this is recorded as
+              &quot;Prepared By&quot; on the Summary, the same first step as the Excel workbook.
+            </p>
+            <Field label="Which month's inventory?">
+              <select
+                value={startMonth}
+                onChange={(e) => setStartMonth(Number(e.target.value))}
+                className={inputCls}
+              >
+                {MONTH_NAMES.map((name, idx) => (
+                  <option key={idx} value={idx + 1}>{name} {year}</option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Who is taking inventory? (Prepared By)">
+              <input
+                value={startPreparedBy}
+                onChange={(e) => setStartPreparedBy(e.target.value)}
+                placeholder="Your name"
+                className={inputCls}
+              />
+            </Field>
+            <div className="flex justify-end gap-2">
+              <button onClick={() => setShowStartPrompt(false)} className={btnGhost}>Cancel</button>
+              <button onClick={handleStartCount} className={btnPrimary}>Start Counting</button>
+            </div>
+          </div>
+        </Modal>
       )}
 
       {showOverrides && countData && (

@@ -560,6 +560,7 @@ model InventoryCount {
   costOfFoodUsed                    Float                @default(0)
   foodCostPct                       Float                @default(0)
   nonFoodPct                        Float                @default(0)
+  preparedBy                        String? // Who is taking inventory this month (Excel Summary tab's "Prepared By")
   countedByFreezer                  String?
   countedByCooler                   String?
   countedByDry                      String?
