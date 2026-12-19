@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Calculator, CopyCheck, Lock, RefreshCw, Save, Search, Trash2 } from 'lucide-react';
 import { apiFetch } from '@/lib/api';
+import { dennysYearOf } from '@/lib/dennysYear';
 import { Card, EmptyRow, Field, StatCard, btnAccent, btnGhost, btnPrimary, fmtMoney, inputCls, theadCls } from './ui';
 
 type Row = {
@@ -44,7 +45,7 @@ export default function BudgetSettingsView({
   selectedWeekId: string;
   showMessage: (type: 'ok' | 'err', text: string) => void;
 }) {
-  const currentYear = new Date().getFullYear();
+  const currentYear = dennysYearOf();
   // This year plus the next three, so budgets can be set ahead.
   const yearOptions = [currentYear, currentYear + 1, currentYear + 2, currentYear + 3];
   const [year, setYear] = useState(currentYear);

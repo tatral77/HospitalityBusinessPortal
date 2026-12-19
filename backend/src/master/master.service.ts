@@ -3,6 +3,7 @@ import { Role } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { AuthService } from '../auth/auth.service';
+import { calendarWeekStarting, dennysCalendar } from './dennys-calendar';
 
 @Injectable()
 export class MasterService {
@@ -218,52 +219,41 @@ export class MasterService {
   }
 
   // FR-1.04: Generate Denny's calendar for a given year
-  // Week runs Thursday 7:00 AM to next Thursday 7:00 AM. Week 1 starts on the first
-  // Thursday on/after Jan 1 of the year (Jan 1, 2026 is itself a Thursday, so Week 1
-  // of 2026 runs 01/01/2026 to 01/08/2026).
+  // Week runs Thursday 7:00 AM to next Thursday 7:00 AM. Week 1 is the week containing
+  // Jan 1 (2026: 01-01-2026; 2027: 12-31-2026), so years follow on without a gap.
+  // Weeks are matched by start date: a week already saved under another number is
+  // renumbered in place, keeping its id and everything recorded against it.
   async generateCalendarForYear(year: number, actor?: any) {
-    const jan1 = new Date(`${year}-01-01T07:00:00.000-06:00`);
-    const dayOfWeek = jan1.getUTCDay(); // 0=Sun ... 4=Thu
-    const daysUntilThursday = (4 - dayOfWeek + 7) % 7;
-    const week1Start = new Date(jan1.getTime() + daysUntilThursday * 24 * 60 * 60 * 1000);
-    const week1End = new Date(week1Start.getTime() + 7 * 24 * 60 * 60 * 1000);
+    const target = dennysCalendar(year);
+    const weeks = await this.prisma.$transaction(
+      async (tx) => {
+        // Two screens can open a new year at once; let the first finish.
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('dennys-calendar'))`;
 
-    const weeks = [];
-    for (let w = 1; w <= 52; w++) {
-      const startsAt = new Date(week1Start.getTime() + (w - 1) * 7 * 24 * 60 * 60 * 1000);
-      const endsAt = new Date(startsAt.getTime() + 7 * 24 * 60 * 60 * 1000);
-      const periodNo = Math.min(13, Math.ceil(w / 4));
-      const midPoint = new Date(startsAt.getTime() + 3.5 * 24 * 60 * 60 * 1000);
-      const month = midPoint.getUTCMonth() + 1;
-      const toMMDDYYYY = (d: Date) =>
-        `${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}-${d.getUTCFullYear()}`;
-      const startStr = toMMDDYYYY(startsAt);
-      const endStr = toMMDDYYYY(endsAt);
-      const label = `W${String(w).padStart(2, '0')} (${startStr} 07:00 to ${endStr} 07:00)`;
-
-      const upserted = await this.prisma.dennysWeek.upsert({
-        where: {
-          year_weekNo: { year, weekNo: w },
-        },
-        update: {
-          startsAt,
-          endsAt,
-          periodNo,
-          month,
-          label,
-        },
-        create: {
-          year,
-          weekNo: w,
-          startsAt,
-          endsAt,
-          periodNo,
-          month,
-          label,
-        },
-      });
-      weeks.push(upserted);
-    }
+        const saved = await tx.dennysWeek.findMany({
+          where: { OR: [{ year: { gte: year } }, { startsAt: { gte: target[0].startsAt } }] },
+        });
+        const moves = saved
+          .map((row) => ({ row, to: calendarWeekStarting(row.startsAt) }))
+          .filter(({ row, to }) => to && (to.year !== row.year || to.weekNo !== row.weekNo));
+        // Park the numbers first so (year, weekNo) stays unique while they shift.
+        for (const [i, { row }] of moves.entries()) {
+          await tx.dennysWeek.update({ where: { id: row.id }, data: { weekNo: -(i + 1) } });
+        }
+        for (const { row, to } of moves) {
+          await tx.dennysWeek.update({ where: { id: row.id }, data: to! });
+        }
+        for (const w of target) {
+          await tx.dennysWeek.upsert({
+            where: { year_weekNo: { year, weekNo: w.weekNo } },
+            update: w,
+            create: w,
+          });
+        }
+        return tx.dennysWeek.findMany({ where: { year }, orderBy: { weekNo: 'asc' } });
+      },
+      { timeout: 30000 },
+    );
 
     if (actor) {
       await this.audit.log({
@@ -285,7 +275,9 @@ export class MasterService {
       where: { year },
       orderBy: { weekNo: 'asc' },
     });
-    if (weeks.length === 0) {
+    // Missing, incomplete, or numbered under the old first-Thursday rule.
+    const target = dennysCalendar(year);
+    if (weeks.length !== target.length || weeks[0].startsAt.getTime() !== target[0].startsAt.getTime()) {
       weeks = await this.generateCalendarForYear(year);
     }
     return weeks;

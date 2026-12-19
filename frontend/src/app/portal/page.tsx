@@ -42,6 +42,7 @@ import {
   Calculator,
 } from 'lucide-react';
 import { apiFetch, apiUpload, can, clearToken, getToken, setToken } from '@/lib/api';
+import { dennysYearOf } from '@/lib/dennysYear';
 import NotificationBell from '@/components/NotificationBell';
 import ApprovalsView from '@/components/ApprovalsView';
 import PayablesView from '@/components/PayablesView';
@@ -117,7 +118,7 @@ const MODULE_CATALOG: { key: TabKey; en: string; es: string; badge: string; icon
   { key: 'ADMIN', en: 'Stores, Users & Audit', es: 'Tiendas, Usuarios y Auditoría', badge: 'Admin', icon: Settings, show: () => true },
 ];
 
-const PORTAL_YEAR = new Date().getFullYear();
+const PORTAL_YEAR = dennysYearOf();
 // Header year choices: last year (history) through three years ahead (planning).
 const YEAR_OPTIONS = [PORTAL_YEAR - 1, PORTAL_YEAR, PORTAL_YEAR + 1, PORTAL_YEAR + 2, PORTAL_YEAR + 3];
 
