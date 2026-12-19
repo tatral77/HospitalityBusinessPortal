@@ -25,6 +25,7 @@ Decisions made while adding the platform features (November 2026), with the reas
 | 19 | **Only McLane and produce invoices change the weekly recap; credit memos subtract.** Other vendors stay in Accounts Payable (service/other vendors are also excluded from monthly food-cost purchases). | The recap only has McLane and Produce fields; adding a sanitation or beverage invoice to Produce misstated food cost, and posted credits were being ignored. |
 | 20 | **Labor budgets block publishing, not drafting.** A manager can build a schedule over the labor budget (with a red warning) but cannot publish it until the Owner or Director approves; an approval allows labor up to the requested amount, and raising the budget also clears it. Weeks without a budget fall back to the store's target labor % with no approval. | Managers need to see the full picture before asking; approvals stay tied to a specific dollar amount, so later additions are caught. |
 | 21 | **A Denny's year starts with the week containing January 1.** 2027 therefore starts 12-31-2026, and some years have 53 weeks. From 2027, periods run 4-4-5 weeks; 2026 keeps its 4-week periods. | Matches the company's forecast files and leaves no gap between years. |
+| 22 | **A sales forecast is a suggestion, not a budget.** Uploading one never changes a saved budget unless the Owner or Director ticks that week. A file with any bad row is refused whole. | Budgets drive schedule approvals, so they change only on purpose. |
 
 ## Out of scope for this change
 

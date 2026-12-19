@@ -1,14 +1,22 @@
-import { Body, Controller, Delete, Get, Module, Param, Post, Put, Query, Request, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Module, Param, Post, Put, Query, Request, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import { AuthModule } from '../auth/auth.module';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PermissionsGuard, RequirePermission } from '../rbac/permissions.guard';
+import { MasterModule } from '../master/master.module';
 import { RecapModule } from '../recap/recap.module';
 import { BudgetsService } from './budgets.service';
+import { ForecastsService } from './forecasts.service';
+
+const FORECAST_FILE = { limits: { fileSize: 1024 * 1024 } };
 
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 @Controller('budgets')
 export class BudgetsController {
-  constructor(private readonly budgets: BudgetsService) {}
+  constructor(
+    private readonly budgets: BudgetsService,
+    private readonly forecasts: ForecastsService,
+  ) {}
 
   /** ?storeIds=a,b&fromWeekId=..&toWeekId=.. -> one row per store x week. */
   @Get('grid')
@@ -33,6 +41,36 @@ export class BudgetsController {
     return this.budgets.remove(req.user, storeId, weekId);
   }
 
+  /** Multipart "file" (CSV) and optional "storeId". Reads and checks the file; nothing is saved. */
+  @Post('forecasts/preview')
+  @RequirePermission('budget.manage')
+  @UseInterceptors(FileInterceptor('file', FORECAST_FILE))
+  previewForecast(@Request() req: any, @UploadedFile() file: Express.Multer.File, @Body() body: { storeId?: string }) {
+    return this.forecasts.preview(req.user, file, body?.storeId);
+  }
+
+  /** The same file again with "storeId", and optionally "replaceWeekIds" (comma separated) and "scenario". */
+  @Post('forecasts')
+  @RequirePermission('budget.manage')
+  @UseInterceptors(FileInterceptor('file', FORECAST_FILE))
+  saveForecast(
+    @Request() req: any,
+    @UploadedFile() file: Express.Multer.File,
+    @Body() body: { storeId: string; replaceWeekIds?: string; scenario?: string },
+  ) {
+    return this.forecasts.save(req.user, file, {
+      storeId: body?.storeId,
+      replaceWeekIds: (body?.replaceWeekIds || '').split(',').map((s) => s.trim()).filter(Boolean),
+      scenario: body?.scenario,
+    });
+  }
+
+  @Get('forecasts')
+  @RequirePermission('budget.manage')
+  forecastUploads(@Request() req: any) {
+    return this.forecasts.uploads(req.user);
+  }
+
   /** Budget, labor status and actuals for one store's week (any user with access to the store). */
   @Get('store/:storeId/week/:weekId')
   forWeek(@Request() req: any, @Param('storeId') storeId: string, @Param('weekId') weekId: string) {
@@ -53,9 +91,9 @@ export class BudgetsController {
 }
 
 @Module({
-  imports: [AuthModule, RecapModule],
+  imports: [AuthModule, MasterModule, RecapModule],
   controllers: [BudgetsController],
-  providers: [BudgetsService],
+  providers: [BudgetsService, ForecastsService],
   exports: [BudgetsService],
 })
 export class BudgetsModule {}

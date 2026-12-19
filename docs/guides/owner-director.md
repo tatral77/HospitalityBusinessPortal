@@ -21,6 +21,14 @@
 4. Set the **labor %** and **food cost %** (they start at each store's targets; **Apply to all** sets every row). The labor and food cost budgets are calculated as you type.
 5. **Save**. Managers are notified and see the budget on their schedule.
 
+### Upload a sales forecast
+1. Name the file with the store number, for example `8594-2027.csv`, and press **Upload forecast**. Use CSV; in Excel choose Save As, then *CSV (Comma delimited)*.
+2. Check the store and the weeks. Rows are matched by start date. Rows in red must be fixed in the file first.
+3. If some weeks already have a budget, tick the ones to replace. Nothing is replaced unless you tick it.
+4. **Save forecast**. The weeks open below with the forecast as the suggested sales. Pick a scenario, press **Use suggestions**, then **Save**.
+
+Uploading a newer file replaces the forecast for its weeks; **Past uploads** keeps the history. **Reports → Sales Forecast vs Actual** compares the forecast with recapped sales.
+
 When a manager's schedule goes over the labor budget they cannot publish it until you approve. Their request appears in **Approvals** (type *Labor budget*) with the budget, the scheduled labor, the overage and their reason. **Approve** allows labor up to that amount; **Reject** needs a comment telling them what to change. Raising the week's budget also lets them publish. **Reports → Labor & Food Budget vs Actual** compares plan with results.
 
 ## Owner-only settings

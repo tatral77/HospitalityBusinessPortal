@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Calculator, CopyCheck, Lock, RefreshCw, Save, Search, Trash2 } from 'lucide-react';
 import { apiFetch } from '@/lib/api';
 import { dennysYearOf } from '@/lib/dennysYear';
+import SalesForecastUpload, { SCENARIO_LABELS, Scenario } from './SalesForecastUpload';
 import { Card, EmptyRow, Field, StatCard, btnAccent, btnGhost, btnPrimary, fmtMoney, inputCls, theadCls } from './ui';
 
 type Row = {
@@ -16,7 +17,8 @@ type Row = {
   locked: boolean;
   saved: boolean;
   projectedSales: string;
-  suggestedSales: number | null;
+  suggestedSales: number | null; // average of recent recaps, used when there is no forecast
+  forecast: Record<Scenario, number> | null;
   laborPct: string;
   foodPct: string;
   notes: string;
@@ -56,6 +58,7 @@ export default function BudgetSettingsView({
   const [rows, setRows] = useState<Row[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [scenario, setScenario] = useState<Scenario>('selected');
   const [allLabor, setAllLabor] = useState('');
   const [allFood, setAllFood] = useState('');
 
@@ -101,14 +104,17 @@ export default function BudgetSettingsView({
   const allSelected = storeIds.length === stores.length && stores.length > 0;
   const dirtyCount = rows.filter((r) => r.dirty && !r.locked).length;
 
-  async function load() {
-    if (!storeIds.length) {
+  const suggestion = (r: Row) => r.forecast?.[scenario] ?? r.suggestedSales;
+  const hasForecast = rows.some((r) => r.forecast);
+
+  async function load(pick = { storeIds, fromWeekId, toWeekId }) {
+    if (!pick.storeIds.length) {
       showMessage('err', 'Choose at least one store.');
       return;
     }
     setBusy(true);
     try {
-      const q = new URLSearchParams({ storeIds: storeIds.join(','), fromWeekId, toWeekId: toWeekId || fromWeekId });
+      const q = new URLSearchParams({ storeIds: pick.storeIds.join(','), fromWeekId: pick.fromWeekId, toWeekId: pick.toWeekId || pick.fromWeekId });
       const res = await apiFetch(`/budgets/grid?${q.toString()}`);
       setRows(
         res.rows.map((r: any) => ({
@@ -126,6 +132,17 @@ export default function BudgetSettingsView({
     } finally {
       setBusy(false);
     }
+  }
+
+  /** After a forecast is saved, show that store and those weeks. */
+  function showForecast(r: { storeId: string; fromWeekId: string; toWeekId: string; year: number }) {
+    if (dirtyCount && !confirm('The forecast is saved. Open its weeks now? Your unsaved budget changes below will be lost.')) return;
+    const pick = { storeIds: [r.storeId], fromWeekId: r.fromWeekId, toWeekId: r.toWeekId };
+    if (yearOptions.includes(r.year)) setYear(r.year);
+    setStoreIds(pick.storeIds);
+    setFromWeekId(pick.fromWeekId);
+    setToWeekId(pick.toWeekId);
+    load(pick);
   }
 
   const update = (i: number, patch: Partial<Row>) =>
@@ -193,6 +210,8 @@ export default function BudgetSettingsView({
 
   return (
     <div className="space-y-6">
+      <SalesForecastUpload stores={stores} showMessage={showMessage} onSaved={showForecast} />
+
       <Card
         title={<span className="flex items-center gap-2"><Calculator className="w-4 h-4 text-amber-500" /> Labor &amp; Food Cost Setting</span>}
         subtitle="Choose stores and a week (or a range of weeks), enter projected weekly sales, and set the labor % and food cost %. The labor budget is what managers may schedule; going over it needs your approval."
@@ -247,7 +266,7 @@ export default function BudgetSettingsView({
                 ))}
               </select>
             </Field>
-            <button onClick={load} disabled={busy} className={btnPrimary}>
+            <button onClick={() => load()} disabled={busy} className={btnPrimary}>
               <Search className="w-3.5 h-3.5" /> {loaded ? 'Reload' : 'Load weeks'}
             </button>
           </div>
@@ -265,7 +284,7 @@ export default function BudgetSettingsView({
 
           <Card
             title="Weekly budgets"
-            subtitle="Projected sales are pre-filled as a suggestion from each store's last 4 recapped weeks (shown in grey) — type over them. Labor and food % start at the store's targets."
+            subtitle="The grey amounts are suggestions: the uploaded sales forecast, or the average of the store's last 4 recapped weeks if there is none. Type over them, or use the buttons. Labor and food % start at the store's targets."
             padded={false}
             actions={
               <>
@@ -287,11 +306,21 @@ export default function BudgetSettingsView({
                     Apply to all
                   </button>
                 </div>
+                {hasForecast && (
+                  <label className="flex items-center gap-1 text-xs font-semibold text-slate-600">
+                    Forecast
+                    <select value={scenario} onChange={(e) => setScenario(e.target.value as Scenario)} className="px-2 py-1.5 rounded-lg border border-slate-300 bg-white">
+                      {Object.entries(SCENARIO_LABELS).map(([k, label]) => (
+                        <option key={k} value={k}>{label}</option>
+                      ))}
+                    </select>
+                  </label>
+                )}
                 <button
                   onClick={() =>
                     updateWhere(
-                      (r) => r.projectedSales === '' && r.suggestedSales !== null,
-                      (r) => ({ projectedSales: String(r.suggestedSales) }),
+                      (r) => r.projectedSales === '' && suggestion(r) !== null,
+                      (r) => ({ projectedSales: String(suggestion(r)) }),
                     )
                   }
                   className={btnGhost}
@@ -299,7 +328,7 @@ export default function BudgetSettingsView({
                 >
                   <CopyCheck className="w-3.5 h-3.5" /> Use suggestions
                 </button>
-                <button onClick={load} disabled={busy} className={btnGhost} aria-label="Reload">
+                <button onClick={() => load()} disabled={busy} className={btnGhost} aria-label="Reload">
                   <RefreshCw className="w-3.5 h-3.5" />
                 </button>
                 <button onClick={save} disabled={busy || !dirtyCount} className={btnAccent}>
@@ -368,10 +397,20 @@ export default function BudgetSettingsView({
                             min={0}
                             disabled={r.locked}
                             value={r.projectedSales}
-                            placeholder={r.suggestedSales !== null ? String(r.suggestedSales) : 'e.g. 32000'}
+                            placeholder={suggestion(r) !== null ? String(suggestion(r)) : 'e.g. 32000'}
                             onChange={(e) => update(i, { projectedSales: e.target.value })}
                             className="w-full px-2 py-1 rounded border border-amber-300 text-xs font-bold placeholder:font-normal placeholder:text-slate-400"
                           />
+                          {r.forecast && num(r.projectedSales) !== r.forecast[scenario] && (
+                            <button
+                              onClick={() => update(i, { projectedSales: String(r.forecast![scenario]) })}
+                              disabled={r.locked}
+                              className="text-[10px] font-semibold text-amber-700 hover:underline disabled:no-underline disabled:text-slate-400"
+                              title={`Use the ${SCENARIO_LABELS[scenario]} forecast for this week`}
+                            >
+                              Use forecast {fmtMoney(r.forecast[scenario])}
+                            </button>
+                          )}
                         </td>
                         <td className="py-1.5 px-3">
                           <input

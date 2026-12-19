@@ -13,6 +13,7 @@ const DESCRIPTIONS: Record<string, string> = {
   'ap-aging': 'Posted, unpaid vendor invoices by days past due.',
   'scheduled-labor': 'Scheduled hours and labor dollars against net sales for a week.',
   'budget-vs-actual': 'Projected sales, labor and food cost budgets against scheduled labor and actual results, by store and week.',
+  'forecast-vs-actual': 'The uploaded sales forecast (all scenarios) against recapped sales, by store and week.',
   'item-purchases': 'Quantity and spend for every item bought on posted invoices, with average, low, high and last price — by week, month or year.',
 };
 
