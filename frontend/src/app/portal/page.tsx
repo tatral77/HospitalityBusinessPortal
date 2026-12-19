@@ -43,6 +43,7 @@ import {
 } from 'lucide-react';
 import { apiFetch, apiUpload, can, clearToken, getToken, setToken } from '@/lib/api';
 import { dennysYearOf } from '@/lib/dennysYear';
+import { DEMO_MODE, DEMO_PASSWORD, QUICK_SWITCH_USERS } from '@/lib/demo';
 import NotificationBell from '@/components/NotificationBell';
 import ApprovalsView from '@/components/ApprovalsView';
 import PayablesView from '@/components/PayablesView';
@@ -121,16 +122,6 @@ const MODULE_CATALOG: { key: TabKey; en: string; es: string; badge: string; icon
 const PORTAL_YEAR = dennysYearOf();
 // Header year choices: last year (history) through three years ahead (planning).
 const YEAR_OPTIONS = [PORTAL_YEAR - 1, PORTAL_YEAR, PORTAL_YEAR + 1, PORTAL_YEAR + 2, PORTAL_YEAR + 3];
-
-const QUICK_SWITCH_USERS = [
-  { label: 'Owner (Shahzad)', email: 'owner@lonestarhospitality.com' },
-  { label: 'Dir of Ops (Tariq)', email: 'dirops@lonestarhospitality.com' },
-  { label: 'Accountant (Elena)', email: 'accountant@lonestarhospitality.com' },
-  { label: 'Dual-Store GM (Carlos #7916/#8615)', email: 'gm.brenham@lonestarhospitality.com' },
-  { label: 'GM+MUM (Angela #7631/#8594)', email: 'gm.collegestation@lonestarhospitality.com' },
-  { label: 'GM Lake Charles (Renee #9318)', email: 'gm.lakecharles@lonestarhospitality.com' },
-  { label: 'Shift Mgr (David #7916)', email: 'shift.brenham@lonestarhospitality.com' },
-];
 
 function fmtCurrency(val: number | undefined | null): string {
   const n = Number(val || 0);
@@ -426,7 +417,7 @@ export default function PortalPage() {
     try {
       const res = await apiFetch('/auth/login', {
         method: 'POST',
-        body: JSON.stringify({ email, password: 'Dennys2026!', mfaCode: '123456' }),
+        body: JSON.stringify({ email, password: DEMO_PASSWORD, mfaCode: '123456' }),
       });
       setToken(res.accessToken);
       localStorage.setItem('dennys_ops_user', JSON.stringify(res.user));
@@ -1105,7 +1096,8 @@ export default function PortalPage() {
 
           {/* Store & Week Global Selectors + Role Switcher + EN/ES Toggle */}
           <div className="flex flex-wrap items-center gap-2">
-            {/* Quick Role Switcher for Demo / Testing */}
+            {/* Role switcher for testing: development only, never in a production build */}
+            {DEMO_MODE && (
             <select
               value={user?.email || ''}
               onChange={(e) => quickSwitchUser(e.target.value)}
@@ -1118,6 +1110,7 @@ export default function PortalPage() {
                 </option>
               ))}
             </select>
+            )}
 
             {/* Store Selector */}
             <select

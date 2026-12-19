@@ -21,6 +21,7 @@ import {
   HeartHandshake,
 } from 'lucide-react';
 import { apiFetch, setToken, getToken } from '@/lib/api';
+import { DEMO_ACCOUNTS, DEMO_MODE, DEMO_PASSWORD } from '@/lib/demo';
 
 /** Today's opening hours from the store-hours table, e.g. "Open 24 hours" or "Open 6:00 AM – 11:00 PM". */
 function todaysHours(hours: any[] | undefined): string {
@@ -36,53 +37,15 @@ function todaysHours(hours: any[] | undefined): string {
   return `Today ${fmt(today.opensAt)} – ${fmt(today.closesAt)}`;
 }
 
-const DEMO_ACCOUNTS = [
-  {
-    label: 'Owner (All Stores, >$1,000 Approval)',
-    email: 'owner@lonestarhospitality.com',
-    roleBadge: 'OWNER',
-  },
-  {
-    label: 'Director of Operations (All Stores, <=$1,000)',
-    email: 'dirops@lonestarhospitality.com',
-    roleBadge: 'DIR_OPS',
-  },
-  {
-    label: 'Accountant (Financials, Pay & Book Expenses)',
-    email: 'accountant@lonestarhospitality.com',
-    roleBadge: 'ACCOUNTANT',
-  },
-  {
-    label: 'Dual-Store GM (#7916 Brenham & #8615 Brookshire)',
-    email: 'gm.brenham@lonestarhospitality.com',
-    roleBadge: 'GM (2 Stores)',
-  },
-  {
-    label: 'GM (#7631 College Station) + MUM (#8594 Tulsa)',
-    email: 'gm.collegestation@lonestarhospitality.com',
-    roleBadge: 'GM + MUM',
-  },
-  {
-    label: 'Single-Store GM (#9318 Lake Charles, LA)',
-    email: 'gm.lakecharles@lonestarhospitality.com',
-    roleBadge: 'GM (1 Store)',
-  },
-  {
-    label: 'Shift Manager (#7916 Brenham)',
-    email: 'shift.brenham@lonestarhospitality.com',
-    roleBadge: 'SHIFT_MGR',
-  },
-];
-
 export default function HomePage() {
   const router = useRouter();
   const [stores, setStores] = useState<any[]>([]);
   const [authModal, setAuthModal] = useState<'NONE' | 'LOGIN' | 'SIGNUP'>('NONE');
 
   // Login state
-  const [loginEmail, setLoginEmail] = useState('owner@lonestarhospitality.com');
-  const [loginPassword, setLoginPassword] = useState('Dennys2026!');
-  const [mfaCode, setMfaCode] = useState('123456');
+  const [loginEmail, setLoginEmail] = useState(DEMO_ACCOUNTS[0]?.email ?? '');
+  const [loginPassword, setLoginPassword] = useState(DEMO_PASSWORD);
+  const [mfaCode, setMfaCode] = useState(DEMO_MODE ? '123456' : '');
   const [authError, setAuthError] = useState('');
   const [authLoading, setAuthLoading] = useState(false);
 
@@ -260,7 +223,8 @@ export default function HomePage() {
             </div>
           </div>
 
-          {/* Quick Role Preview Card */}
+          {/* Demo sign-in: development only, never in a production build */}
+          {DEMO_MODE && (
           <div className="lg:col-span-5 bg-slate-800/90 border border-slate-700 rounded-2xl p-6 shadow-2xl space-y-4">
             <div className="flex items-center justify-between border-b border-slate-700 pb-3">
               <div>
@@ -277,7 +241,7 @@ export default function HomePage() {
                   key={acc.email}
                   onClick={async () => {
                     setLoginEmail(acc.email);
-                    setLoginPassword('Dennys2026!');
+                    setLoginPassword(DEMO_PASSWORD);
                     setAuthModal('LOGIN');
                   }}
                   className="w-full text-left px-3.5 py-2.5 rounded-xl bg-slate-900/80 hover:bg-slate-900 border border-slate-700/80 hover:border-amber-400/60 flex items-center justify-between transition group"
@@ -295,6 +259,7 @@ export default function HomePage() {
               ))}
             </div>
           </div>
+          )}
         </div>
       </section>
 
@@ -554,7 +519,7 @@ export default function HomePage() {
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Password (Demo: Dennys2026!)
+                    Password{DEMO_MODE && ` (Demo: ${DEMO_PASSWORD})`}
                   </label>
                   <input
                     type="password"
@@ -572,11 +537,12 @@ export default function HomePage() {
                     type="text"
                     value={mfaCode}
                     onChange={(e) => setMfaCode(e.target.value)}
-                    placeholder="6-digit TOTP code (e.g. 123456)"
+                    placeholder="6-digit code"
                     className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-amber-400"
                   />
                 </div>
 
+                {DEMO_MODE && (
                 <div className="pt-1">
                   <div className="text-[11px] font-semibold text-slate-500 mb-1.5">
                     Quick Fill Role Account:
@@ -588,7 +554,7 @@ export default function HomePage() {
                         key={d.email}
                         onClick={() => {
                           setLoginEmail(d.email);
-                          setLoginPassword('Dennys2026!');
+                          setLoginPassword(DEMO_PASSWORD);
                         }}
                         className={`text-[11px] px-2 py-1 rounded border transition ${
                           loginEmail === d.email
@@ -601,6 +567,7 @@ export default function HomePage() {
                     ))}
                   </div>
                 </div>
+                )}
 
                 <button
                   type="submit"
